@@ -40,7 +40,7 @@ The files of the game are not changed. The remaster puts `TAK Remaster.exe`, `gl
 There are no finished textures in the download, because the pictures of the game belong to its owners. The installer takes them from your copy of the game and enlarges them on your graphics card.
 
 * **How long:** about 25 minutes on a Radeon RX 9060 XT. A slow card may need a few hours
-* **It can be interrupted at any time**, with **Stop** or by closing the window. Start `Setup.exe` again and it goes on where it stopped
+* **It can be interrupted at any time**, with **Stop** or by closing the window. Press **Go on** or start `Setup.exe` later: it goes on where it stopped
 * **Playing** meanwhile is possible, with fewer frames
 * Don't share the finished textures: they are made from the pictures of the game
 

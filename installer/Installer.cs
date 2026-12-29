@@ -26,7 +26,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("TAK Remaster")]
 [assembly: AssemblyProduct("TAK Remaster")]
-[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyVersion("1.4.1.0")]
 
 /// <summary>Texts in two languages: Russian for everyone who has it anywhere in Windows, also as a keyboard only.</summary>
 static class L
@@ -144,7 +144,7 @@ class Record
 
 class Setup
 {
-	public const string Version = "1.4"; public const int TexturesVersion = 1;
+	public const string Version = "1.4.1"; public const int TexturesVersion = 1;
 	public const long TexturesSize = 10900L << 20, WorkSize = 1500L << 20;
 	const string RendererKey = @"Software\Cavedog Entertainment\Kingdoms\RendererOptions";
 	public static readonly string[] Packs = { "terrain.idx", "terrain.det", "terrain.bin", "sprites.idx", "sprites.pic", "sprites.bin", "effects.idx", "effects.bin", "units.bin" };
@@ -332,7 +332,7 @@ class Setup
 		builder.WaitForExit(); int code = builder.ExitCode; lock (gate) { builder.Dispose(); builder = null; }
 		if (cancelled)
 		{
-			Notes.Add(L.T("Текстуры не доделаны. Игра уже работает, а чтобы закончить, запустите установщик ещё раз: он продолжит с того же места.", "The textures are not finished. The game works already; to finish them start the installer again, it goes on where it stopped.")); return;
+			Notes.Add(L.T("Игра уже работает, но текстуры не доделаны. Нажмите «Продолжить» или запустите установщик позже: он начнёт с того же места.", "The game works already, but the textures are not finished. Press Go on, or start the installer later: it goes on where it stopped.")); return;
 		}
 		if (done && code == 0) { if (textures) { record.Textures = TexturesVersion; record.Save(game); } DeleteFolder(work); return; }
 		if (error == "NOGPU") Notes.Add(L.T("Видеокарта не поддерживает Vulkan или ей нужен новый драйвер, поэтому текстуры 4x не сделаны. Всё остальное установлено.", "The graphics card has no Vulkan or needs a newer driver, so there are no 4x textures. Everything else is installed."));
