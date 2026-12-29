@@ -68,6 +68,7 @@ venv/Scripts/python installer/build.py dxvk dist
 ```
 
 `dxvk` is a folder with `d3d11.dll` and `dxgi.dll` from `x32` of a [DXVK release](https://github.com/doitsujin/dxvk/releases) and its `LICENSE`. The result is `dist/Setup.exe`.
+`installer/test.py dist/Setup.exe` checks installing, updating and removing with stand-ins for the files of the game.
 
 | Folder | |
 | --- | --- |
