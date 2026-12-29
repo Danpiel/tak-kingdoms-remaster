@@ -26,7 +26,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("TAK Remaster")]
 [assembly: AssemblyProduct("TAK Remaster")]
-[assembly: AssemblyVersion("1.4.1.0")]
+[assembly: AssemblyVersion("1.4.2.0")]
 
 /// <summary>Texts in two languages: Russian for everyone who has it anywhere in Windows, also as a keyboard only.</summary>
 static class L
@@ -132,7 +132,7 @@ class Record
 		var files = new[] { "glide3x.dll", "TAK Remaster.exe", "takremaster.ini", "takremaster-readme.txt", @"takremaster\Uninstall.exe" }.Concat(new[] { "d3d11.dll", "dxgi.dll", "LICENSE" }.Select(f => @"takremaster\dxvk\" + f)).Concat(Setup.Packs.Select(f => @"takremaster\" + f)).Concat(Setup.OldFiles.Where(f => f.StartsWith("takremaster")));      // (install.cmd could be somebody else's)
 		if (Directory.Exists(licenses)) files = files.Concat(Directory.GetFiles(licenses).Select(f => @"takremaster\licenses\" + Path.GetFileName(f)));
 		// Renderer 4: stays as it is, what was chosen before is not known any more
-		return new Record { Files = files.ToList(), Shortcuts = File.Exists(Setup.Shortcut) ? new List<string> { Setup.Shortcut } : new List<string>(), Renderer = 4, Textures = Setup.HasTextures(game) && !Setup.IsUnfinished(game) ? Setup.TexturesVersion : 0 };
+		return new Record { Files = files.ToList(), Shortcuts = new List<string> { Setup.Shortcut }, Renderer = 4, Textures = Setup.HasTextures(game) && !Setup.IsUnfinished(game) ? Setup.TexturesVersion : 0 };
 	}
 	public void Save(string game)
 	{
@@ -144,7 +144,7 @@ class Record
 
 class Setup
 {
-	public const string Version = "1.4.1"; public const int TexturesVersion = 1;
+	public const string Version = "1.4.2"; public const int TexturesVersion = 1;
 	public const long TexturesSize = 10900L << 20, WorkSize = 1500L << 20;
 	const string RendererKey = @"Software\Cavedog Entertainment\Kingdoms\RendererOptions";
 	public static readonly string[] Packs = { "terrain.idx", "terrain.det", "terrain.bin", "sprites.idx", "sprites.pic", "sprites.bin", "effects.idx", "effects.bin", "units.bin" };
@@ -345,7 +345,8 @@ class Setup
 
 	// --- Shortcuts
 
-	public static string Shortcut { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "TAK Remaster.lnk"); } }
+	// TAKR_DESKTOP: another folder instead of the desktop, for installer/test.py
+	public static string Shortcut { get { return Path.Combine(Environment.GetEnvironmentVariable("TAKR_DESKTOP") ?? Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "TAK Remaster.lnk"); } }
 	static void MakeShortcuts(string game, Record record, bool onDesktop)
 	{
 		if (!onDesktop) return;
@@ -356,11 +357,20 @@ class Setup
 		link.SetPath(exe); link.SetWorkingDirectory(game); link.SetIconLocation(File.Exists(icon) ? icon : exe, 0);
 		((IPersistFile)link).Save(file, true); Marshal.FinalReleaseComObject(link);
 	}
+	/// <summary>Another copy of the game may have taken over the shortcut since: that one, or one that cannot be read, is not ours to delete.</summary>
+	static bool LeadsTo(string file, string game)
+	{
+		if (!file.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) || !File.Exists(file)) return false;
+		var link = (IShellLink)new ShellLink(); var target = new StringBuilder(1024);
+		try { ((IPersistFile)link).Load(file, 0); link.GetPath(target, target.Capacity, IntPtr.Zero, 0); return Path.GetFullPath(target.ToString()).Equals(Path.Combine(game, "TAK Remaster.exe"), StringComparison.OrdinalIgnoreCase); }
+		catch (Exception e) { if (e is COMException || e is IOException || e is UnauthorizedAccessException || e is ArgumentException || e is NotSupportedException) return false; throw; }
+		finally { Marshal.FinalReleaseComObject(link); }
+	}
 	// The script object of Windows (WScript.Shell) loses Russian letters on some systems, this one doesn't
 	[ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 	interface IShellLink
 	{
-		void GetPath(IntPtr file, int size, IntPtr data, uint flags);
+		void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder file, int size, IntPtr data, uint flags);
 		void GetIDList(out IntPtr list); void SetIDList(IntPtr list);
 		void GetDescription(IntPtr text, int size); void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string text);
 		void GetWorkingDirectory(IntPtr folder, int size); void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string folder);
@@ -388,7 +398,7 @@ class Setup
 			if (File.Exists(dll) && IsOurs(dll)) File.Delete(dll);
 			if (File.Exists(aside) && !File.Exists(dll)) File.Move(aside, dll);
 			if (GetRenderer() == 4 && record.Renderer != 4) SetRenderer(record.Renderer);
-			foreach (var s in record.Shortcuts.Where(s => s.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))) File.Delete(s);
+			foreach (var s in record.Shortcuts.Where(s => LeadsTo(s, game))) File.Delete(s);
 			foreach (var f in record.Files.Concat(Packs.Select(p => @"takremaster\" + p + ".new")).Concat(new[] { "takremaster.log" }).Where(f => f != "glide3x.dll" && f != @"takremaster\Uninstall.exe"))
 			{
 				string p = Path.GetFullPath(Path.Combine(game, f));
