@@ -1,0 +1,124 @@
+# TAK Remaster: guide
+
+*[По-русски](GUIDE.ru.md)*
+
+* [What you need](#what-you-need)
+* [Installing](#installing)
+* [Textures 4x](#textures-4x)
+* [The launcher and its modes](#the-launcher-and-its-modes)
+* [Settings](#settings)
+* [Updating and removing](#updating-and-removing)
+* [When something doesn't work](#when-something-doesnt-work)
+* [The settings file](#the-settings-file)
+* [Installing without a window](#installing-without-a-window)
+* [Known limits](#known-limits)
+
+## What you need
+
+* **Total Annihilation: Kingdoms from GOG, version 2.1.0.23** (it includes The Iron Plague): [page of the game](https://www.gog.com/game/total_annihilation_kingdoms). Other editions were not tested, and the installer says so when it finds one
+* **64-bit Windows 11**. Windows 10 should work too, but was not tested
+* A graphics card with Direct3D 11. Making the textures 4x also needs Vulkan, which the cards of recent years have with a current driver
+* About 13 GB of free space on the disk of the game during the installation. About 11 GB stay in use afterwards, less than 30 MB without the textures 4x
+
+## Installing
+
+1. Install the game from GOG and close it if it is running.
+2. Download `Setup.exe` (110 MB) from the [latest release](https://github.com/Danpiel/tak-kingdoms-remaster/releases/latest) and start it.
+   The file is not signed, so Windows may show "Windows protected your PC". If you downloaded it from the release page, choose **More info** and **Run anyway**.
+3. Check the folder of the game. The installer usually finds it and says whether the version fits.
+4. Choose what to install. **Textures 4x** is ticked already, they can also be made later.
+5. Press **Install**.
+
+![The installer](images/setup.png)
+
+If the game is in a folder that only administrators can write to, the installer offers to restart with their rights.
+
+The files of the game are not changed. The remaster puts `TAK Remaster.exe`, `glide3x.dll`, `takremaster.ini`, `takremaster-readme.txt` and the folder `takremaster` next to them. If there was another `glide3x.dll` already, the installer keeps it and puts it back when the remaster is removed.
+
+## Textures 4x
+
+There are no finished textures in the download, because the pictures of the game belong to its owners. The installer takes them from your copy of the game and enlarges them on your graphics card.
+
+* **How long:** about 25 minutes on a Radeon RX 9060 XT. A slow card may need a few hours
+* **It can be interrupted at any time**, with **Stop** or by closing the window. Start `Setup.exe` again and it goes on where it stopped
+* **Playing** meanwhile is possible, with fewer frames
+* Don't share the finished textures: they are made from the pictures of the game
+
+The installer deletes its tools and temporary files when the textures are ready.
+
+## The launcher and its modes
+
+The shortcut **TAK Remaster**, or `TAK Remaster.exe` in the folder of the game. Three doors choose how the game starts:
+
+| Mode | |
+| --- | --- |
+| **Remaster** | Textures 4x, sharp units and effects, scaling and all fixes |
+| **Original graphics** | The graphics of the original game, but in high resolution, with scaling and all fixes |
+| **Original game** | The remaster isn't loaded: everything as before the installation |
+
+The choice is remembered and also counts for the game's own shortcut. Keys: the arrows choose, Enter plays, F2 opens the settings, Esc closes.
+
+![Settings in the launcher](images/settings.jpg)
+
+## Settings
+
+The round button in the launcher. Settings take effect when the game is started again.
+
+| Setting | |
+| --- | --- |
+| **Resolution** | Size of the picture. If it is larger than the monitor, it is scaled down to the screen |
+| **Interface scale** | Panels, buttons, fonts, menus and the pointer. Automatic: ×2 at 1440p, ×3 at 4K |
+| **Battlefield scale** | Smaller: you see more of the map. Larger: everything is bigger |
+| **Output** | Direct3D 11 or Vulkan |
+| **Vertical sync** | Prevents tearing |
+| **Ground, interface and objects, unit textures, effects 4x** | Every part of the textures can be switched off by itself |
+| **Unit detail** | ×8 is the sharpest, but needs a fast processor. With few frames in large battles choose ×4 or ×2 |
+| **Smoothing** | Soft edges when the picture is enlarged |
+| **Smooth motion** | Units move without jerks. Turning stays as in the game |
+
+In the mode "Original graphics" the textures 4x, the unit detail and the smoothing are off, whatever these settings say.
+
+## Updating and removing
+
+**Update:** start the new `Setup.exe`. Settings and saved games stay, and finished textures are not made again.
+
+**Remove:** start `Setup.exe` or `takremaster\Uninstall.exe` in the folder of the game and press **Remove**. Only what the remaster added goes away. The files of the game and your saved games stay.
+
+## When something doesn't work
+
+* **The game doesn't start or the screen is black.** Change **Output** in the settings from Direct3D 11 to Vulkan or the other way round. Update the driver of the graphics card
+* **The original game starts without the remaster.** Look in the launcher which door is chosen. The remaster needs Glide to be selected in the game: the launcher and the installer do that, by hand it is `ChooseRenderer.exe`, entry Voodoo Banshee / Voodoo3
+* **Few frames in large battles.** Set **Unit detail** to ×4 or ×2
+* **"The graphics card has no Vulkan or needs a newer driver".** Update the driver and start `Setup.exe` again. Everything but the textures 4x works without it
+* **The textures were not finished.** Start `Setup.exe` again. If it fails again, the reason is in `takremaster\build\work\build.log`
+* **An N edition of Windows.** The textures may need the free Windows component **Media Feature Pack** (Settings, Optional features)
+* **The game closed with an error.** Set `Log=1` in `takremaster.ini`, make it happen again and [report it](https://github.com/Danpiel/tak-kingdoms-remaster/issues) with `takremaster.log` from the folder of the game
+
+## The settings file
+
+`takremaster.ini` in the folder of the game, every line is explained there. Only in this file:
+
+| Line | |
+| --- | --- |
+| `[World] SmoothFog` | `1` = soft edges of the unexplored map and the fog of war, `0` = steps as in the original game |
+| `[World] SelectionRing` | `1` = an even ring under selected units, `0` = as in the original game |
+| `[Launcher] Language` | Language of the launcher: `auto`, `ru` or `en` |
+| `[Debug] Log` | `1` = write the log `takremaster.log` |
+
+The button **Back to the default values** in the launcher resets the settings.
+
+## Installing without a window
+
+```
+Setup.exe --install "D:\Games\Total Annihilation Kingdoms"
+Setup.exe --remove "D:\Games\Total Annihilation Kingdoms"
+```
+
+After `--install` and the folder you can add `--no-textures` (without the textures 4x), `--no-shortcuts` (no shortcut on the desktop) and `--again` (make the textures again).
+
+## Known limits
+
+* Tested on one computer: Windows 11, an AMD graphics card, the GOG version. Multiplayer was not tested
+* Menus and other screens outside the battle stay 4:3 as the game intends, with black bars at the sides
+* Movies and the minimap stay in their original resolution and are only smoothed
+* The models of the units are the same: as many faces as before, with sharper outlines and pictures

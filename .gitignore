@@ -1,0 +1,10 @@
+/build/
+/dist/
+/dxvk/
+__pycache__/
+*.exe
+*.dll
+*.hpi
+*.gaf
+*.bin
+*.idx
