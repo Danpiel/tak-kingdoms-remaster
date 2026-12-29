@@ -202,7 +202,7 @@ static bool running() {
 // The library needs Glide to be chosen in the game's settings. The original game gets back the choice that was there before the set was installed.
 static int wantedRenderer() {
     if (g_mode != 0) return 4; std::string j; if (!readFile(g_dir + L"takremaster\\installed.json", j)) return -1; size_t a = j.find("\"renderer\""); if (a == std::string::npos) return -1; a = j.find(':', a); if (a == std::string::npos) return -1;
-    for (a++; a < j.size() && isspace((u_char)j[a]); a++) {} return a < j.size() && isdigit((u_char)j[a]) ? atoi(j.c_str() + a) : -1;
+    for (a++; a < j.size() && isspace((u_char)j[a]); a++) {} return j.compare(a, 4, "null") == 0 ? -2 : a < j.size() && isdigit((u_char)j[a]) ? atoi(j.c_str() + a) : -1;      // -2: nothing was chosen before the installation, -1: not known
 }
 static void play() {
     wchar_t t[8]; bool dry = GetEnvironmentVariableW(L"TAKR_DRY", t, 8) > 0; g_note.clear(); W exe = g_dir + L"Kingdoms.exe";
@@ -212,6 +212,7 @@ static void play() {
     iniSet("Mode", "Game", MODES[g_mode]); if (!saveIni()) return; int r = wantedRenderer();
     if (dry) { char b[64]; snprintf(b, sizeof b, "start mode %s renderer %d\n", MODES[g_mode], r); writeFile(g_dir + L"dry.txt", b); g_quit = true; return; }
     if (r >= 0) { HKEY k; if (!RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Cavedog Entertainment\\Kingdoms\\RendererOptions", 0, 0, 0, KEY_READ | KEY_WRITE, 0, &k, 0)) { DWORD v = (DWORD)-1, n = 4; if (RegQueryValueExW(k, L"RendererType", 0, 0, (BYTE *)&v, &n) || v != (DWORD)r) { v = r; RegSetValueExW(k, L"RendererType", 0, REG_DWORD, (BYTE *)&v, 4); } RegCloseKey(k); } }
+    if (r == -2) RegDeleteKeyValueW(HKEY_CURRENT_USER, L"Software\\Cavedog Entertainment\\Kingdoms\\RendererOptions", L"RendererType");
     STARTUPINFOW s = { sizeof s }; PROCESS_INFORMATION p = {}; W c = L"\"" + exe + L"\""; if (!CreateProcessW(exe.c_str(), &c[0], 0, 0, FALSE, 0, 0, g_dir.c_str(), &s, &p)) { wchar_t m[90]; swprintf(m, 90, T(L"Игра не запустилась, ошибка %lu", L"The game did not start, error %lu"), GetLastError()); g_note = m; return; }
     AllowSetForegroundWindow(p.dwProcessId); CloseHandle(p.hThread); CloseHandle(p.hProcess); g_quit = true;
 }

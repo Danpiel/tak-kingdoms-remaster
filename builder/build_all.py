@@ -45,10 +45,17 @@ def menu():
 def join():
     run('merge.py', OUT + '/sprites', W + '/spr/sprites', W + '/ui/ui', *([W + '/menu/ui'] if os.path.exists(W + '/menu/ui.idx') else [])); shutil.copyfile(W + '/spr/sprites.pic', OUT + '/sprites.pic')
 def ground(): run('terrain_pack.py', OUT); run('terrain_detail.py', OUT + '/terrain.idx', OUT + '/terrain.det')
-def check(): run('check_pack.py', OUT)
+def check():
+    try: run('check_pack.py', OUT)
+    except RuntimeError:      # damaged on the disk: the next start makes them again
+        state['done'] = ['unpack', 'card', 'launcher']; store(); clean('out'); raise
+# The large files first: a running game keeps them open, then nothing is replaced yet and the old set stays whole
+PACKS = ('terrain.bin', 'sprites.bin', 'effects.bin', 'units.bin', 'terrain.idx', 'terrain.det', 'sprites.idx', 'sprites.pic', 'effects.idx')
 def place():
-    for f in ('terrain.idx', 'terrain.det', 'terrain.bin', 'sprites.idx', 'sprites.pic', 'sprites.bin', 'effects.idx', 'effects.bin', 'units.bin'):
-        if os.path.exists(os.path.join(OUT, f)): shutil.move(os.path.join(OUT, f), os.path.join(END, f + '.new')); os.replace(os.path.join(END, f + '.new'), os.path.join(END, f))
+    for f in PACKS:
+        if os.path.exists(os.path.join(OUT, f)): os.replace(os.path.join(OUT, f), os.path.join(END, f + '.new'))
+    for f in PACKS:
+        if os.path.exists(os.path.join(END, f + '.new')): os.replace(os.path.join(END, f + '.new'), os.path.join(END, f))
 STEPS = [(unpack, 2), (card, 4), (launcher, 12), (units, 13), (effects, 38), (interface, 190), (objects, 230), (menu, 240), (join, 3), (ground, 620), (check, 4), (place, 2)]      # seconds on a Radeon RX 9060 XT
 AFTER = {'join': ('ui', 'spr', 'menu', 'mv')}
 if A.launcher_only: STEPS = STEPS[:3]
@@ -57,11 +64,12 @@ for step, weight in STEPS:
     n = step.__name__
     if n not in state['done']:
         if 'gpu' in state: os.environ['TAKR_GPU'], os.environ['TAKR_PHOTO'] = state['gpu']
-        if n == 'units' and state['gpu'][0] == 'none': fail('NOGPU')
+        if n == 'units' and state['gpu'][0] == 'none': state['done'] = ['unpack']; del state['gpu']; store(); fail('NOGPU')      # (look for a card again next time, there may be a new driver)
         say('STEP', n); t = time.time()
         try: step()
         except (RuntimeError, OSError) as e: fail('%s: %s' % (n, e))
         state['done'].append(n); store(); print('%s: %.0f s' % (n, time.time() - t), file=log, flush=True)
     clean(*AFTER.get(n, ())); at += weight; say('PROGRESS', round(1000 * at / total))
+if not A.launcher_only and not all(os.path.exists(os.path.join(END, f)) for f in PACKS): os.remove(W + '/done.json'); fail('the finished textures are gone, start again to make them')
 if not A.keep: clean('x')
 say('DONE')

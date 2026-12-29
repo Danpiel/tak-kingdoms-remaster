@@ -123,7 +123,16 @@ class Record
 			r.Textures = d.ContainsKey("textures") ? (int)d["textures"] : r.Version.StartsWith("1.3") ? Setup.TexturesVersion : 0;
 			return r;
 		}
-		catch (Exception e) { if (e is IOException || e is UnauthorizedAccessException) throw; throw new SetupException(L.T("Не читается файл ", "This file cannot be read: ") + file, e); }
+		catch (Exception e) { if (e is IOException || e is UnauthorizedAccessException) throw; return Known(game); }
+	}
+	/// <summary>The file is damaged, by a power cut for example: what this installer puts there is known without it.</summary>
+	static Record Known(string game)
+	{
+		string dir = Path.Combine(game, "takremaster"), licenses = Path.Combine(dir, "licenses");
+		var files = new[] { "glide3x.dll", "TAK Remaster.exe", "takremaster.ini", "takremaster-readme.txt", @"takremaster\Uninstall.exe" }.Concat(new[] { "d3d11.dll", "dxgi.dll", "LICENSE" }.Select(f => @"takremaster\dxvk\" + f)).Concat(Setup.Packs.Select(f => @"takremaster\" + f)).Concat(Setup.OldFiles.Where(f => f.StartsWith("takremaster")));      // (install.cmd could be somebody else's)
+		if (Directory.Exists(licenses)) files = files.Concat(Directory.GetFiles(licenses).Select(f => @"takremaster\licenses\" + Path.GetFileName(f)));
+		// Renderer 4: stays as it is, what was chosen before is not known any more
+		return new Record { Files = files.ToList(), Shortcuts = File.Exists(Setup.Shortcut) ? new List<string> { Setup.Shortcut } : new List<string>(), Renderer = 4, Textures = Setup.HasTextures(game) && !Setup.IsUnfinished(game) ? Setup.TexturesVersion : 0 };
 	}
 	public void Save(string game)
 	{
@@ -138,15 +147,16 @@ class Setup
 	public const string Version = "1.4"; public const int TexturesVersion = 1;
 	public const long TexturesSize = 10900L << 20, WorkSize = 1500L << 20;
 	const string RendererKey = @"Software\Cavedog Entertainment\Kingdoms\RendererOptions";
-	static readonly string[] Packs = { "terrain.idx", "terrain.det", "terrain.bin", "sprites.idx", "sprites.pic", "sprites.bin", "effects.idx", "effects.bin", "units.bin" };
+	public static readonly string[] Packs = { "terrain.idx", "terrain.det", "terrain.bin", "sprites.idx", "sprites.pic", "sprites.bin", "effects.idx", "effects.bin", "units.bin" };
 	// Belonged to earlier versions
-	static readonly string[] OldFiles = { "takremaster-settings.cmd", @"takremaster\settings.ps1", "takremaster-uninstall.cmd", @"takremaster\common.ps1", @"takremaster\install.ps1", @"takremaster\uninstall.ps1", "install.cmd" };
+	public static readonly string[] OldFiles = { "takremaster-settings.cmd", @"takremaster\settings.ps1", "takremaster-uninstall.cmd", @"takremaster\common.ps1", @"takremaster\install.ps1", @"takremaster\uninstall.ps1", "install.cmd" };
 	// The programs of GOG 2.1.0.23
 	static readonly Dictionary<string, string> Known = new Dictionary<string, string> { @KNOWN@ };
 
 	public Action<string, double> Report = delegate { };
 	public readonly List<string> Notes = new List<string>();
 	volatile bool cancelled; Process builder; readonly object gate = new object();
+	public void Reset() { cancelled = false; Notes.Clear(); HasFailed = false; }
 
 	/// <summary>Stops the work. What is ready stays, the installer can go on later.</summary>
 	public void Cancel() { cancelled = true; lock (gate) if (builder != null) Kill(builder); }
@@ -229,9 +239,6 @@ class Setup
 			var items = payload.Items.Where(i => i.Part == "core" || i.Part == (L.IsRussian ? "ru" : "en")).ToList();
 			record.Version = Version; record.Files = record.Files.Union(items.Select(i => i.Path)).Union(new[] { @"takremaster\Uninstall.exe" }).ToList(); record.Save(game);
 
-			// Another wrapper for Glide is put aside and comes back when the remaster is removed
-			string dll = Path.Combine(game, "glide3x.dll"), aside = Path.Combine(dir, @"backup\glide3x.dll");
-			if (File.Exists(dll) && !IsOurs(dll)) { Directory.CreateDirectory(Path.GetDirectoryName(aside)); if (File.Exists(aside)) File.Delete(aside); File.Move(dll, aside); }
 			foreach (var i in items) { CheckCancelled(); if (i.Path != "takremaster.ini" || !File.Exists(Path.Combine(game, i.Path))) Unpack(payload, i, game); }
 			CopyProgram(Path.Combine(dir, "Uninstall.exe"));
 			foreach (var f in OldFiles.Where(record.Files.Contains).ToList()) { File.Delete(Path.Combine(game, f)); record.Files.Remove(f); }
@@ -239,8 +246,10 @@ class Setup
 			record.Save(game);
 
 			bool textures = o.Textures && (o.Again || record.Textures != TexturesVersion || !HasTextures(game)), pictures = !File.Exists(Path.Combine(dir, @"launcher\menu.jpg"));
+			// Written down before they are there: then they are removed too when something goes wrong later
+			if (textures) { record.Textures = 0; record.Files = record.Files.Union(Packs.Select(p => @"takremaster\" + p)).ToList(); record.Save(game); }
 			if (textures || pictures) Build(payload, game, work, textures, o.Again, record);
-			record.Files = record.Files.Union(Packs.Where(p => File.Exists(Path.Combine(dir, p))).Select(p => @"takremaster\" + p)).ToList(); record.Save(game);
+			else if (record.Textures == TexturesVersion) DeleteFolder(work);
 			MakeShortcuts(game, record, o.Shortcuts); record.Save(game);
 		}
 		catch (IOException e) { throw new SetupException(L.T("Установка не закончена: ", "The installation is not finished: ") + e.Message, e); }
@@ -257,8 +266,17 @@ class Setup
 			using (var from = payload.Read(item)) using (var file = File.Create(fresh)) using (var both = new CryptoStream(file, sha, CryptoStreamMode.Write)) from.CopyTo(both, 1 << 20);
 			if (BitConverter.ToString(sha.Hash).Replace("-", "").ToLowerInvariant() != item.Hash) { File.Delete(fresh); throw new SetupException(L.T("Установщик повреждён, скачайте его ещё раз: ", "The installer is damaged, download it again: ") + item.Path); }
 		}
+		if (item.Path == "glide3x.dll" && File.Exists(to) && !IsOurs(to)) PutAside(folder, to);
 		if (File.Exists(to)) File.Delete(to);
 		File.Move(fresh, to);
+	}
+	/// <summary>Another wrapper for Glide comes back when the remaster is removed. One that is aside already gets another name and stays.</summary>
+	static void PutAside(string game, string dll)
+	{
+		string aside = Path.Combine(game, @"takremaster\backup\glide3x.dll"), older = aside; Directory.CreateDirectory(Path.GetDirectoryName(aside));
+		for (int i = 1; File.Exists(older); i++) older = Path.ChangeExtension(aside, i + ".dll");
+		if (older != aside) File.Move(aside, older);
+		File.Move(dll, aside);
 	}
 	static void CopyProgram(string to)
 	{
@@ -316,19 +334,22 @@ class Setup
 		{
 			Notes.Add(L.T("Текстуры не доделаны. Игра уже работает, а чтобы закончить, запустите установщик ещё раз: он продолжит с того же места.", "The textures are not finished. The game works already; to finish them start the installer again, it goes on where it stopped.")); return;
 		}
-		if (done && code == 0) { if (textures) record.Textures = TexturesVersion; Directory.Delete(work, true); return; }
+		if (done && code == 0) { if (textures) { record.Textures = TexturesVersion; record.Save(game); } DeleteFolder(work); return; }
 		if (error == "NOGPU") Notes.Add(L.T("Видеокарта не поддерживает Vulkan или ей нужен новый драйвер, поэтому текстуры 4x не сделаны. Всё остальное установлено.", "The graphics card has no Vulkan or needs a newer driver, so there are no 4x textures. Everything else is installed."));
 		else Notes.Add(L.T("Текстуры 4x сделать не удалось, всё остальное установлено. Подробности: ", "The 4x textures could not be made, everything else is installed. Details: ") + Path.Combine(work, @"work\build.log") + (error == null ? "" : "\n" + (error.Length > 300 ? error.Substring(0, 300) : error)));
 		HasFailed = true;
 	}
 	public bool HasFailed;
+	// Tools and temporary files; when something holds one of them, the rest goes and the next start tries again
+	static void DeleteFolder(string folder) { try { if (!Directory.Exists(folder)) return; foreach (var f in Directory.GetFiles(folder, "ready-*")) File.Delete(f); Directory.Delete(folder, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
 
 	// --- Shortcuts
 
+	public static string Shortcut { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "TAK Remaster.lnk"); } }
 	static void MakeShortcuts(string game, Record record, bool onDesktop)
 	{
 		if (!onDesktop) return;
-		string file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "TAK Remaster.lnk"), exe = Path.Combine(game, "TAK Remaster.exe"), icon = Path.Combine(game, @"takremaster\launcher\launcher.ico");
+		string file = Shortcut, exe = Path.Combine(game, "TAK Remaster.exe"), icon = Path.Combine(game, @"takremaster\launcher\launcher.ico");
 		if (!record.Shortcuts.Contains(file)) record.Shortcuts.Add(file);
 		record.Save(game);
 		var link = (IShellLink)new ShellLink();
@@ -357,7 +378,7 @@ class Setup
 
 	public void Remove(string folder)
 	{
-		string game = Path.GetFullPath(folder).TrimEnd('\\'), dir = Path.Combine(game, "takremaster"); var record = IsGame(game) ? Record.Load(game) : null;
+		string game = Path.GetFullPath(folder).TrimEnd('\\'), dir = Path.Combine(game, "takremaster"); var record = Record.Load(game);      // (the game itself may be gone already)
 		if (record == null) throw new SetupException(L.T("В этой папке нет ремастера: ", "There is no remaster in this folder: ") + game);
 		CheckNotRunning(game);
 		Report(L.T("Удаляю ремастер…", "Removing the remaster…"), 0);
@@ -368,7 +389,7 @@ class Setup
 			if (File.Exists(aside) && !File.Exists(dll)) File.Move(aside, dll);
 			if (GetRenderer() == 4 && record.Renderer != 4) SetRenderer(record.Renderer);
 			foreach (var s in record.Shortcuts.Where(s => s.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))) File.Delete(s);
-			foreach (var f in record.Files.Concat(new[] { "takremaster.log" }).Where(f => f != "glide3x.dll" && f != @"takremaster\Uninstall.exe"))
+			foreach (var f in record.Files.Concat(Packs.Select(p => @"takremaster\" + p + ".new")).Concat(new[] { "takremaster.log" }).Where(f => f != "glide3x.dll" && f != @"takremaster\Uninstall.exe"))
 			{
 				string p = Path.GetFullPath(Path.Combine(game, f));
 				if (p.StartsWith(game + "\\", StringComparison.OrdinalIgnoreCase) && File.Exists(p)) File.Delete(p);
@@ -447,10 +468,11 @@ class SetupWindow : Form
 
 	void FolderChanged()
 	{
-		string problem = null; bool installed = false, unfinished = false, ready = false;
-		try { problem = Setup.Problem(Folder); if (problem == null) { var r = Record.Load(Folder); installed = r != null; ready = installed && r.Textures == Setup.TexturesVersion && Setup.HasTextures(Folder); unfinished = installed && Setup.IsUnfinished(Folder); if (Folder != checkedFolder) { isKnown = Setup.IsKnown(Folder); checkedFolder = Folder; } } }
-		catch (IOException e) { problem = e.Message; } catch (UnauthorizedAccessException e) { problem = e.Message; } catch (SetupException e) { problem = e.Message; }
+		string problem = null; bool installed = false, unfinished = false, ready = false, isGame = true;
+		try { problem = Setup.Problem(Folder); isGame = problem == null; if (isGame || Path.IsPathRooted(Folder) && Directory.Exists(Folder) && Setup.IsInstalled(Folder)) { var r = Record.Load(Folder); installed = r != null; ready = installed && r.Textures == Setup.TexturesVersion && Setup.HasTextures(Folder); unfinished = installed && !ready && Setup.IsUnfinished(Folder); if (Folder != checkedFolder) { isKnown = Setup.IsKnown(Folder); checkedFolder = Folder; } } }
+		catch (ArgumentException) { } catch (IOException e) { problem = e.Message; } catch (UnauthorizedAccessException e) { problem = e.Message; } catch (SetupException e) { problem = e.Message; }
 		isValid = problem == null;
+		if (!isGame && installed) problem = L.T("Самой игры здесь уже нет, а ремастер остался: его можно удалить.", "The game itself is gone, but the remaster is still here: it can be removed.");
 		state.Text = problem ?? (unfinished ? L.T("Ремастер стоит, но текстуры не доделаны. Установка продолжится с того же места.", "The remaster is here, but its textures are not finished. The installation will go on where it stopped.") : installed ? L.T("Ремастер здесь уже стоит: его можно обновить или удалить.", "The remaster is here already: it can be updated or removed.")
 			: payload == null ? L.T("В этой папке нет ремастера.", "There is no remaster in this folder.") : isKnown ? L.T("Игра найдена, версия подходит.", "The game was found, its version fits.") : L.T("Игра найдена, но это не версия GOG 2.1.0.23, на которой ремастер проверен. Он может не заработать, тогда его можно удалить.", "The game was found, but it is not GOG 2.1.0.23, the version the remaster was tested with. It may not work; then it can be removed."));
 		state.ForeColor = isValid ? (isKnown || installed ? SystemColors.ControlText : Color.DarkGoldenrod) : Color.Firebrick;
@@ -491,7 +513,7 @@ class SetupWindow : Form
 	/// <summary>Runs the work beside the window, then what it returns in the window.</summary>
 	void Run(Func<Action> work)
 	{
-		SetBusy(true); isCancelling = false; setup.Notes.Clear(); string text = ""; double part = 0; setup.Report = (t, p) => { text = t; part = p; };
+		SetBusy(true); isCancelling = false; setup.Reset(); string text = ""; double part = 0; setup.Report = (t, p) => { text = t; part = p; };
 		var timer = new System.Windows.Forms.Timer { Interval = 200 }; timer.Tick += delegate { progress.Text = isCancelling ? L.T("Останавливаю…", "Stopping…") : text; bar.Value = (int)(part * 1000); }; timer.Start();
 		NoSleep(true);
 		var thread = new Thread(() =>

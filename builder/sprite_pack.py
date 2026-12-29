@@ -104,14 +104,18 @@ def main():
     items, pics = collect()
     if skip: have = {REC.unpack_from(b, i)[0] for b in [open(skip, 'rb').read()] for i in range(0, len(b), REC.size)}; items = [i for i in items if i[4] - have]; print(len(items), 'new')
     L = list(sheets(items)); t = time.time(); print(len(L), 'sheets', flush=True); recs = {}; os.makedirs(out, exist_ok=True)
-    r = Realesrgan(model=2, tilesize=256); f = open(out + '/sprites.bin', 'wb'); pool = ThreadPoolExecutor(WORKERS); jobs = queue.Queue(3)
+    r = Realesrgan(model=2, tilesize=256); f = open(out + '/sprites.bin', 'wb'); pool = ThreadPoolExecutor(WORKERS); jobs = queue.Queue(3); broken = []
     def writer():
         while (j := jobs.get()) is not None:
-            for k in j:
-                keys, data, dims = k.result(); off = f.tell(); f.write(data)
-                for key in keys: recs[key] = REC.pack(key, off, len(data), *dims, 0)
-    th = threading.Thread(target=writer); th.start()
+            if broken: continue      # (a full disk, say; go on taking, or the other side would wait forever)
+            try:
+                for k in j:
+                    keys, data, dims = k.result(); off = f.tell(); f.write(data)
+                    for key in keys: recs[key] = REC.pack(key, off, len(data), *dims, 0)
+            except Exception as e: broken.append(e)
+    th = threading.Thread(target=writer, daemon=True); th.start()
     for n, sh in enumerate(L):
+        if broken: break
         a = np.zeros((SHEET, SHEET, 3), 'u1'); H = 0
         for (rgb, mask, _, _, _, dither), x, y in sh:
             b = bleed(rgb, mask).copy()
@@ -121,6 +125,8 @@ def main():
         o = np.asarray(r.process_pil(low), 'f4') + 0.6 * (np.asarray(im.resize(sz, Image.LANCZOS), 'f4') - np.asarray(low.resize(sz, Image.BICUBIC), 'f4')); big = np.clip(o + 0.5, 0, 255).astype('u1')
         jobs.put([pool.submit(encode, it, big, x, y) for it, x, y in sh])
         if n % 4 == 0: print('P', n, len(L), round(time.time() - t), 's', flush=True)
-    jobs.put(None); th.join(); f.close()
+    jobs.put(None); th.join()
+    if broken: raise broken[0]
+    f.close()
     open(out + '/sprites.idx', 'wb').write(b''.join(recs[k] for k in sorted(recs))); open(out + '/sprites.pic', 'wb').write(b''.join(pics)); print('finished', len(recs), 'keys', round(time.time() - t), 's', flush=True)
 if __name__ == '__main__': main()

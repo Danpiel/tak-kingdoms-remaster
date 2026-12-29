@@ -14,9 +14,9 @@ binp, idxp = os.path.join(out, 'terrain.bin'), os.path.join(out, 'terrain.idx')
 done, end = set(), 0
 if os.path.exists(idxp):
     b = open(idxp, 'rb').read(); b = b[:len(b) // REC.size * REC.size]; recs = [REC.unpack_from(b, i) for i in range(0, len(b), REC.size)]
-    need = {}
-    for r in recs: need[r[5]] = need.get(r[5], 0) + 1
-    done = set(need); end = max((r[1] + r[2] for r in recs), default=0)
+    if recs: last = recs[-1][5]; recs = [r for r in recs if r[5] != last]      # (the last one may have been cut off by a full disk)
+    with open(idxp, 'r+b') as f: f.truncate(len(recs) * REC.size)
+    done = {r[5] for r in recs}; end = max((r[1] + r[2] for r in recs), default=0)
 skipped = os.path.join(out, 'skipped.txt'); bad = set(open(skipped).read().split()) if os.path.exists(skipped) else set()
 todo = [(n, f) for n, f in files.items() if n not in done and '%08x' % n not in bad][:limit]
 print(len(files), 'textures,', len(done), 'done,', len(todo), 'to do', flush=True)
@@ -48,12 +48,13 @@ def finish(name, src, im, low, o):
 q = queue.Queue(6); pad = 16; broken = []
 def writer():
     while (j := q.get()) is not None:
-        try: name, parts = j.result()
-        except Exception as e: broken.append(e); continue
-        rec = b''
-        for sig, d, n, size, at in parts: rec += REC.pack(sig, fb.tell(), len(d), size, n, name, at); fb.write(d)
-        fb.flush(); fi.write(rec); fi.flush()
-th = threading.Thread(target=writer); th.start()
+        if broken: continue      # (a full disk, say; go on taking, or the other side would wait forever)
+        try:
+            name, parts = j.result(); rec = b''
+            for sig, d, n, size, at in parts: rec += REC.pack(sig, fb.tell(), len(d), size, n, name, at); fb.write(d)
+            fb.flush(); fi.write(rec); fi.flush()
+        except Exception as e: broken.append(e)
+th = threading.Thread(target=writer, daemon=True); th.start()
 r = Realesrgan(model=2, tilesize=256); t = time.time(); pool = ThreadPoolExecutor(4)
 for k, (name, f) in enumerate(todo):
     if broken: break
