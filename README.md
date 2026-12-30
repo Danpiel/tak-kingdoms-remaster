@@ -67,7 +67,7 @@ PYTHON=venv/Scripts/python ./build.sh
 venv/Scripts/python installer/build.py dxvk textures dist
 ```
 
-`dxvk` is a folder with `d3d11.dll` and `dxgi.dll` from `x32` of a [DXVK release](https://github.com/doitsujin/dxvk/releases) and its `LICENSE`. `textures` is a folder with `set.txt` and `launcher.bin` of the [packed textures](../../releases/tag/textures-1). The result is `dist/Setup.exe`.
+`dxvk` is a folder with `d3d11.dll` and `dxgi.dll` from `x32` of a [DXVK release](https://github.com/doitsujin/dxvk/releases) and its `LICENSE`. `textures` is the `Setup.exe` of the [latest release](../../releases/latest), which knows what is where in the packed textures, or a folder made by `installer/textures.py`. The result is `dist/Setup.exe`. It downloads the textures from the release of its own version, so the files `TAK-Remaster-textures-*.bin` belong there too.
 `installer/test.py dist/Setup.exe` checks installing, updating and removing with stand-ins for the files of the game, `installer/test_textures.py dxvk` checks the download.
 
 The textures can be made anew from an installed game. That takes about 25 minutes on a Radeon RX 9060 XT:

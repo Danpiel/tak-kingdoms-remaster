@@ -43,7 +43,7 @@ They are ready made: the installer downloads 5.8 GB and unpacks them at once, bl
 * **How long:** as long as your connection needs for 5.8 GB, about 10 minutes at 100 Mbit/s
 * **It can be interrupted at any time**, with **Stop** or by closing the window. Press **Go on** or start `Setup.exe` later: it goes on where it stopped
 * **Playing** meanwhile is possible. Close the game before the end, or the finished textures can't be put into its folder: then press **Go on** once more
-* **Without internet:** download the files `TAK-Remaster-textures-1.bin`, `-2`, `-3` and so on from the [release with the textures](https://github.com/Danpiel/tak-kingdoms-remaster/releases/tag/textures-1) elsewhere and put them next to `Setup.exe`. The installer takes them from there
+* **Without internet:** download the files `TAK-Remaster-textures-1.bin`, `-2`, `-3` and so on from the same release on another computer and put them next to `Setup.exe`. The installer takes them from there
 * **They open only with the game:** their key is made of `data.hpi` and `terrain.hpi` in its folder
 * Don't share the unpacked textures: they are made from the pictures of the game
 

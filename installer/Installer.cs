@@ -27,7 +27,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("TAK Remaster")]
 [assembly: AssemblyProduct("TAK Remaster")]
-[assembly: AssemblyVersion("1.5.0.0")]
+[assembly: AssemblyVersion("1.5.1.0")]
 
 /// <summary>Texts in two languages: Russian for everyone who has it anywhere in Windows, also as a keyboard only.</summary>
 static class L
@@ -198,7 +198,7 @@ class Record
 
 class Setup
 {
-	public const string Version = "1.5"; public const int TexturesVersion = 1;
+	public const string Version = "1.5.1"; public const int TexturesVersion = 1;
 	const string RendererKey = @"Software\Cavedog Entertainment\Kingdoms\RendererOptions";
 	public static readonly string[] Packs = { "terrain.idx", "terrain.det", "terrain.bin", "sprites.idx", "sprites.pic", "sprites.bin", "effects.idx", "effects.bin", "units.bin" };
 	// Belonged to earlier versions
@@ -415,8 +415,8 @@ class Setup
 			if (i >= 5) throw new DownloadException(problem, inner);
 		}
 	}
-	// TAKR_TEXTURES: another address, for the tests
-	static readonly string Site = Environment.GetEnvironmentVariable("TAKR_TEXTURES") ?? "https://github.com/Danpiel/tak-kingdoms-remaster/releases/download/textures-" + TexturesVersion + "/";
+	// They lie beside Setup.exe in the release of the same version. TAKR_TEXTURES: another address, for the tests
+	static readonly string Site = Environment.GetEnvironmentVariable("TAKR_TEXTURES") ?? "https://github.com/Danpiel/tak-kingdoms-remaster/releases/download/v" + typeof(Setup).Assembly.GetName().Version.ToString(3) + "/";
 	byte[] Download(TextureSet.Block b, ref long had)
 	{
 		var request = (HttpWebRequest)WebRequest.Create(Site + TextureSet.FileName(b.Volume)); request.UserAgent = "TAK-Remaster-Setup"; request.Timeout = request.ReadWriteTimeout = 30000; request.AddRange(b.Start, b.Start + b.Packed - 1);
