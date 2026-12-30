@@ -8,7 +8,16 @@
 2. **[Download Setup.exe](../../releases/latest/download/Setup.exe)**, start it and press **Install**. It fetches the textures itself (5.8 GB).
 3. Play with the shortcut **TAK Remaster** on the desktop.
 
-Windows shows a warning? The file is not signed: press **More info**, then **Run anyway**. You need 11 GB of free space. [More about installing](#install)
+Windows shows a warning? The file is not signed: press **More info**, then **Run anyway** ([is it safe?](#is-it-safe)). You need 11 GB of free space. [More about installing](#install)
+
+## Is it safe?
+
+You can check it yourself:
+
+* **GitHub builds `Setup.exe`**, not somebody's computer: from the code in this repository, [in public](../../actions/workflows/build.yml). Every release since 1.5.2 has a [signed build record](../../attestations). To compare your download with it: `gh attestation verify Setup.exe --repo Danpiel/tak-kingdoms-remaster`
+* **Building it yourself gives the same programs:** `build.sh` makes `TAK Remaster.exe` and `glide3x.dll` byte for byte as they are in `Setup.exe`
+* **The textures it downloads are only data.** Each piece is compared with a [list in this repository](installer/set/set.txt)
+* **An antivirus program may still object:** the programs are new and not signed by a company, which some of them distrust. The build record tells you whether your file is the one GitHub has built from this code
 
 ## About the remaster
 
@@ -68,16 +77,16 @@ They are packed with a key that is made of `data.hpi` and `terrain.hpi`: without
 
 ## Build
 
-Needs Windows, Git Bash and 64-bit Python 3.12. The C++ compiler is Zig from the Python packages, the C# compiler comes with Windows.
+GitHub does this for every release, see [build.yml](.github/workflows/build.yml): a tag `v<version>` builds, tests and publishes. To do it yourself you need Windows, Git Bash and 64-bit Python 3.12. The C++ compiler is Zig from the Python packages, the C# compiler comes with Windows.
 
 ```
 python -m venv venv
 venv/Scripts/pip install -r requirements.txt
 PYTHON=venv/Scripts/python ./build.sh
-venv/Scripts/python installer/build.py dxvk textures dist
+venv/Scripts/python installer/build.py dxvk installer/set dist
 ```
 
-`dxvk` is a folder with `d3d11.dll` and `dxgi.dll` from `x32` of a [DXVK release](https://github.com/doitsujin/dxvk/releases) and its `LICENSE`. `textures` is the `Setup.exe` of the [latest release](../../releases/latest), which knows what is where in the packed textures, or a folder made by `installer/textures.py`. The result is `dist/Setup.exe`. It downloads the textures from the release of its own version, so the files `TAK-Remaster-textures-*.bin` belong there too.
+`dxvk` is a folder with `d3d11.dll` and `dxgi.dll` from `x32` of a [DXVK release](https://github.com/doitsujin/dxvk/releases) and its `LICENSE`. `installer/set` lists what is where in the packed textures. The result is `dist/Setup.exe`. It downloads the textures from the latest release, so every release carries the files `TAK-Remaster-textures-*.bin`.
 `installer/test.py dist/Setup.exe` checks installing, updating and removing with stand-ins for the files of the game, `installer/test_textures.py dxvk` checks the download.
 
 The textures can be made anew from an installed game. That takes about 25 minutes on a Radeon RX 9060 XT:

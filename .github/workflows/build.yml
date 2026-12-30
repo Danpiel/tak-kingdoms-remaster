@@ -92,12 +92,3 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "TAK Remaster ${GITHUB_REF_NAME#v}" --notes-file .github/release-notes.md files/*
           gh release edit "$GITHUB_REF_NAME" --draft=false --latest
-
-  virustotal:
-    needs: release
-    permissions:
-      contents: write
-      actions: read
-      attestations: read
-    uses: ./.github/workflows/virustotal.yml
-    secrets: inherit
