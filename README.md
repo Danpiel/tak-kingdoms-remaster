@@ -1,9 +1,19 @@
 # TAK Remaster: Total Annihilation: Kingdoms
 
+*[По-русски](README.ru.md)* · **[Download](../../releases/latest)** · **[Guide](docs/GUIDE.md)**: installing, all settings, problems
+
+## Quick start
+
+1. Install [Total Annihilation: Kingdoms from GOG](https://www.gog.com/game/total_annihilation_kingdoms).
+2. **[Download Setup.exe](../../releases/latest/download/Setup.exe)**, start it and press **Install**. It fetches the textures itself (5.8 GB).
+3. Play with the shortcut **TAK Remaster** on the desktop.
+
+Windows shows a warning? The file is not signed: press **More info**, then **Run anyway**. You need 11 GB of free space. [More about installing](#install)
+
+## About the remaster
+
 An unofficial remaster of **Total Annihilation: Kingdoms** (Cavedog Entertainment, 1999) with The Iron Plague: resolutions up to 4K, textures in four times the detail, interface scaling and smooth motion.
 It changes no rules, units or missions. It is made for the **GOG version 2.1.0.23** and needs your own copy of the game.
-
-*[По-русски](README.ru.md)* · **[Download](../../releases/latest)** · **[Guide](docs/GUIDE.md)**: installing, all settings, problems
 
 ![The battlefield in high resolution](docs/images/game.jpg)
 
