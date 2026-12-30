@@ -21,6 +21,7 @@ You can check it yourself:
 * **VirusTotal** has about 70 antivirus programs look at every release. Here is what they say:
 
 <!-- virustotal: written by .github/virustotal.py -->
+*The release is still 1.5.1, which was not built by GitHub and has no build record. Version 1.5.2, the first one with it, is held back: 10 of 70 programs object to its `Setup.exe` ([log](https://github.com/Danpiel/tak-kingdoms-remaster/actions/runs/52719404601)), and Microsoft Defender stopped it in the middle of an installation.*
 <!-- /virustotal -->
 
 ## About the remaster
