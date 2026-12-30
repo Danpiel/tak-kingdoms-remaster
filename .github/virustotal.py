@@ -1,4 +1,5 @@
 """virustotal.py <folder> <version> <file>...: has VirusTotal scan the files of a release and writes the result into README.md and README.ru.md, between the marks "virustotal".
+Without a version ("") the result is only shown: for files that aren't released yet.
 <file>: a name in the folder, or Setup.exe!core/some.dll for a file in the zip that Setup.exe carries. The key comes from the variable VT_API_KEY.
 VirusTotal takes files of up to 650 MB, and four requests a minute from a free key."""
 import sys, os, json, time, hashlib, uuid, zipfile, datetime, urllib.request, urllib.error
@@ -40,15 +41,15 @@ def result(name, number):
     sys.exit('VirusTotal has not finished ' + name)
 
 TEXT = {
-    'README.md': ('| File | Antivirus programs that object | |', '%s of %d', 'in it: ', 'report', '*Files of [version %s](../../releases/tag/v%s), checked on %s ([log](%s)).*', '%Y-%m-%d', 'Single scanners sometimes raise a false alarm at new programs without a signature. The report says what they mean.'),
-    'README.ru.md': ('| Файл | Сколько антивирусов против | |', '%s из %d', 'внутри него: ', 'отчёт', '*Файлы [версии %s](../../releases/tag/v%s), проверено %s ([журнал](%s)).*', '%d.%m.%Y', 'Отдельные антивирусы иногда ложно срабатывают на новые программы без подписи. В отчёте видно, что именно им не нравится.')}
+    'README.md': ('| File | Antivirus programs that object | |', '%s of %d', 'report', '*Files of [version %s](../../releases/tag/v%s), checked on %s ([log](%s)).*', '%Y-%m-%d', 'Single scanners sometimes raise a false alarm at new programs without a signature. The report says what they mean.'),
+    'README.ru.md': ('| Файл | Сколько антивирусов против | |', '%s из %d', 'отчёт', '*Файлы [версии %s](../../releases/tag/v%s), проверено %s ([журнал](%s)).*', '%d.%m.%Y', 'Отдельные антивирусы иногда ложно срабатывают на новые программы без подписи. В отчёте видно, что именно им не нравится.')}
 def table(rows, version, language):
-    head, of, inside, report, foot, day, alarm = TEXT[language]; out = [head, '| --- | --- | --- |']
+    head, of, report, foot, day, alarm = TEXT[language]; out = [head, '| --- | --- | --- |']
     for name, sha, n, bad in rows:
-        label = (inside if '!' in name else '') + '`%s`' % name.split('!')[-1].split('/')[-1]
+        label = ' → '.join('`%s`' % p.split('/')[-1] for p in name.split('!'))
         out.append('| %s | %s%s | [%s](https://www.virustotal.com/gui/file/%s) |' % (label, of % ('**%d**' % len(bad), n), ' (%s)' % ', '.join(bad) if bad else '', report, sha))
     log = '%s/%s/actions/runs/%s' % tuple(os.environ.get(k, '') for k in ('GITHUB_SERVER_URL', 'GITHUB_REPOSITORY', 'GITHUB_RUN_ID'))
-    return '\n'.join(out + ['', foot % (version, version, datetime.date.today().strftime(day), log)] + (['', alarm] if any(r[3] for r in rows) else []))
+    return '\n'.join(out + (['', foot % (version, version, datetime.date.today().strftime(day), log)] if version else []) + (['', alarm] if any(r[3] for r in rows) else []))
 
 if __name__ == '__main__':
     folder, version, names = sys.argv[1], sys.argv[2].lstrip('v'), sys.argv[3:]
@@ -59,7 +60,7 @@ if __name__ == '__main__':
         with zipfile.ZipFile(os.path.join(folder, outer)) as z: return z.read(inner)
     sent = [(n, *send(n.split('!')[-1].split('/')[-1], load(n))) for n in names]; rows = [(n, sha, *result(n, number)) for n, sha, number in sent]
     START, END = '<!-- virustotal: written by .github/virustotal.py -->', '<!-- /virustotal -->'
-    for f in TEXT:
+    for f in TEXT if version else ():
         s = open(f, encoding='utf-8', newline='').read(); a, b = s.index(START) + len(START), s.index(END)
         open(f, 'w', encoding='utf-8', newline='').write(s[:a] + '\n' + table(rows, version, f) + '\n' + s[b:])
     if 'GITHUB_STEP_SUMMARY' in os.environ: open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8').write(table(rows, version, 'README.md') + '\n')

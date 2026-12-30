@@ -97,6 +97,7 @@ jobs:
     needs: release
     permissions:
       contents: write
+      actions: read
       attestations: read
     uses: ./.github/workflows/virustotal.yml
     secrets: inherit
