@@ -8,3 +8,4 @@ __pycache__/
 *.gaf
 *.bin
 *.idx
+!/installer/set/launcher.bin

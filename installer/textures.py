@@ -1,5 +1,6 @@
 """installer/textures.py <folder with the finished textures and launcher/> <folder of the game> <out dir> [--block MiB] [--volume bytes]
-Packs the 4x textures that builder/build_all.py has made for the download: TAK-Remaster-textures-<n>.bin, set.txt (what is where) and launcher.bin (the pictures of the launcher, they go into Setup.exe).
+Packs the 4x textures that builder/build_all.py has made for the download: TAK-Remaster-textures-<n>.bin, set.txt (what is where) and launcher.bin (the pictures of the launcher). The last two go into Setup.exe, from installer/set.
+New textures: other names for the files (TextureSet.FileName), so that an older Setup.exe doesn't take them for its own.
 The key is made of data.hpi and terrain.hpi of the game: only who has the game can unpack them."""
 import sys, os, io, ctypes, hashlib, argparse, zipfile, threading
 from concurrent.futures import ThreadPoolExecutor

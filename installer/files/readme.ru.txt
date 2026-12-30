@@ -1,4 +1,4 @@
-TAK Remaster 1.5.1
+TAK Remaster 1.5.2
 Неофициальный ремастер Total Annihilation: Kingdoms (GOG 2.1.0.23 с The Iron Plague).
 
 Запуск       TAK Remaster.exe в папке игры или ярлык на рабочем столе. Три двери выбирают режим, круглая кнопка открывает настройки.
