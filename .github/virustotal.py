@@ -2,7 +2,7 @@
 Without a version ("") the result is only shown: for files that aren't released yet.
 <file>: a name in the folder, or Setup.exe!core/some.dll for a file in the zip that Setup.exe carries. The key comes from the variable VT_API_KEY.
 VirusTotal takes files of up to 650 MB, and four requests a minute from a free key."""
-import sys, os, json, time, hashlib, uuid, zipfile, datetime, urllib.request, urllib.error
+import sys, os, io, json, time, hashlib, uuid, zipfile, datetime, urllib.request, urllib.error
 API = os.environ.get('VT_URL', 'https://www.virustotal.com/api/v3'); PAUSE = float(os.environ.get('VT_PAUSE', 16)); KEY = os.environ.get('VT_API_KEY', '').strip(); last = 0
 
 def ask(path, data=None, allowed=(404,), **headers):
@@ -57,7 +57,8 @@ if __name__ == '__main__':
     def load(name):
         outer, _, inner = name.partition('!')
         if not inner: return open(os.path.join(folder, outer), 'rb').read()
-        with zipfile.ZipFile(os.path.join(folder, outer)) as z: return z.read(inner)
+        b = load(outer)
+        with zipfile.ZipFile(io.BytesIO(b[:b.rindex(b'PK\5\6') + 22])) as z: return z.read(inner)      # in the resources of the program or behind it
     sent = [(n, *send(n.split('!')[-1].split('/')[-1], load(n))) for n in names]; rows = [(n, sha, *result(n, number)) for n, sha, number in sent]
     START, END = '<!-- virustotal: written by .github/virustotal.py -->', '<!-- /virustotal -->'
     for f in TEXT if version else ():

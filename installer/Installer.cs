@@ -1,6 +1,6 @@
 // Installs TAK Remaster into a copy of Total Annihilation: Kingdoms (GOG 2.1.0.23), fetches the finished 4x textures, and takes everything back out.
 //
-// The files it brings along are a zip appended to the program (see build.py). The copy of the program in the game folder has none of them and only removes.
+// The files it brings along are a zip in its resources (see build.py). Uninstall.exe in the game folder is the same program without them and only removes.
 // Nothing of the game itself is changed: files are added beside it and listed in takremaster\installed.json before the first one is copied.
 // The textures come from the internet, or from files next to this program, in blocks that are written into takremaster\build. That can be interrupted and goes on when the installer is started again.
 //
@@ -26,6 +26,9 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("TAK Remaster")]
+[assembly: AssemblyDescription("Installs and removes TAK Remaster, https://github.com/Danpiel/tak-kingdoms-remaster")]
+[assembly: AssemblyCompany("Danpiel")]
+[assembly: AssemblyCopyright("Copyright (c) 2026 Danpiel, MIT License")]
 [assembly: AssemblyProduct("TAK Remaster")]
 [assembly: AssemblyVersion("1.5.2.0")]
 
@@ -47,26 +50,12 @@ class Payload : IDisposable
 	public class Item { public string Part, Path, Hash; public long Size; }
 	public readonly List<Item> Items = new List<Item>();
 	readonly ZipArchive zip;
-	static readonly byte[] Mark = Encoding.ASCII.GetBytes("TAKREMAS");	// An appended zip is followed by its start and this mark
 
-	/// <summary>Length of the program without the appended files.</summary>
-	public static long ProgramLength(string program)
+	/// <summary>The files of this program, or null.</summary>
+	public static Payload Find()
 	{
-		using (var file = File.OpenRead(program))
-		{
-			var end = new byte[16];
-			file.Seek(-end.Length, SeekOrigin.End);
-			for (int read = 0; read < end.Length;) { int part = file.Read(end, read, end.Length - read); if (part == 0) throw new EndOfStreamException(); read += part; }
-			long start = BitConverter.ToInt64(end, 0);
-			return end.Skip(8).SequenceEqual(Mark) && start > 0 && start < file.Length ? start : file.Length;
-		}
-	}
-
-	/// <summary>The files for this program, or null.</summary>
-	public static Payload Find(string program)
-	{
-		long start = ProgramLength(program), length = new FileInfo(program).Length;
-		return start < length ? new Payload(new Part(File.OpenRead(program), start, length - start - 16)) : null;
+		var file = Assembly.GetExecutingAssembly().GetManifestResourceStream("files");
+		return file == null ? null : new Payload(file);
 	}
 
 	Payload(Stream file)
@@ -80,30 +69,6 @@ class Payload : IDisposable
 	public byte[] ReadAll(string part, string path) { using (var from = Read(Items.Single(i => i.Part == part && i.Path == path))) using (var to = new MemoryStream()) { from.CopyTo(to); return to.ToArray(); } }
 	TextureSet textures; public TextureSet Textures { get { return textures ?? (textures = new TextureSet(Encoding.UTF8.GetString(ReadAll("set", "set.txt")))); } }
 	public void Dispose() { zip.Dispose(); }
-
-	/// <summary>A part of a file as a stream of its own.</summary>
-	class Part : Stream
-	{
-		readonly Stream file; readonly long start, length; long position;
-		public Part(Stream file, long start, long length) { this.file = file; this.start = start; this.length = length; }
-		public override bool CanRead { get { return true; } }
-		public override bool CanSeek { get { return true; } }
-		public override bool CanWrite { get { return false; } }
-		public override long Length { get { return length; } }
-		public override long Position { get { return position; } set { position = value; } }
-		public override long Seek(long offset, SeekOrigin origin) { return position = offset + (origin == SeekOrigin.Begin ? 0 : origin == SeekOrigin.End ? length : position); }
-		public override int Read(byte[] buffer, int offset, int count)
-		{
-			file.Position = start + position;
-			int read = file.Read(buffer, offset, (int)Math.Max(0, Math.Min(count, length - position)));
-			position += read;
-			return read;
-		}
-		public override void Flush() { }
-		public override void SetLength(long value) { throw new NotSupportedException(); }
-		public override void Write(byte[] buffer, int offset, int count) { throw new NotSupportedException(); }
-		protected override void Dispose(bool disposing) { if (disposing) file.Dispose(); base.Dispose(disposing); }
-	}
 }
 
 /// <summary>The finished 4x textures. They are too large for one program, so they lie in files of their own, in blocks that can be fetched one by one.
@@ -287,10 +252,9 @@ class Setup
 			var old = Record.Load(game); var record = old ?? new Record { Renderer = GetRenderer() };
 			Directory.CreateDirectory(dir);
 			var items = payload.Items.Where(i => i.Part == "core" || i.Part == (L.IsRussian ? "ru" : "en")).ToList();
-			record.Version = Version; record.Files = record.Files.Union(items.Select(i => i.Path)).Union(new[] { @"takremaster\Uninstall.exe" }).ToList(); record.Save(game);
+			record.Version = Version; record.Files = record.Files.Union(items.Select(i => i.Path)).ToList(); record.Save(game);
 
 			foreach (var i in items) { CheckCancelled(); if (i.Path != "takremaster.ini" || !File.Exists(Path.Combine(game, i.Path))) Unpack(payload, i, game); }
-			CopyProgram(Path.Combine(dir, "Uninstall.exe"));
 			foreach (var f in OldFiles.Where(record.Files.Contains).ToList()) { File.Delete(Path.Combine(game, f)); record.Files.Remove(f); }
 			if (GetRenderer() != 4) SetRenderer(4);
 			record.Save(game);
@@ -331,13 +295,6 @@ class Setup
 		if (older != aside) File.Move(aside, older);
 		File.Move(dll, aside);
 	}
-	static void CopyProgram(string to)
-	{
-		string own = Application.ExecutablePath; if (string.Equals(own, to, StringComparison.OrdinalIgnoreCase)) return;
-		long left = Payload.ProgramLength(own); var b = new byte[1 << 16];
-		using (var from = File.OpenRead(own)) using (var file = File.Create(to)) for (int n; left > 0 && (n = from.Read(b, 0, (int)Math.Min(b.Length, left))) > 0; left -= n) file.Write(b, 0, n);
-	}
-
 	/// <summary>The pictures of the launcher. Without them it draws plain shapes.</summary>
 	static void MakePictures(Payload payload, string dir, byte[] key)
 	{
@@ -666,7 +623,7 @@ static class Program
 	static int Main(string[] args)
 	{
 		string own = Application.ExecutablePath, problem = null; Payload payload = null;
-		try { payload = Payload.Find(own); } catch (InvalidDataException) { problem = L.T("Установщик повреждён или скачан не полностью.", "The installer is damaged or was not downloaded completely."); } catch (IOException e) { problem = e.Message; }
+		try { payload = Payload.Find(); } catch (InvalidDataException) { problem = L.T("Установщик повреждён или скачан не полностью.", "The installer is damaged or was not downloaded completely."); } catch (IOException e) { problem = e.Message; }
 		using (payload)
 		{
 			if (args.Length > 1 && args[0] == "--remove" && own.StartsWith(Path.GetFullPath(args[1]).TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)) { StartCopy(own, "--remove", args[1]); return 0; }

@@ -22,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
+          ref: ${{ inputs.build && github.ref || 'main' }}
       - name: Fetch Setup.exe as everyone gets it
         run: |
           if [ -n "$BUILD" ]; then gh run download "$BUILD" --name Setup --dir files
@@ -35,7 +35,7 @@ jobs:
           VT_API_KEY: ${{ secrets.VT_API_KEY }}
         run: |
           python3 .github/virustotal.py files "$([ -n "$BUILD" ] || gh release view --json tagName --jq .tagName)" \
-            Setup.exe 'Setup.exe!core/TAK Remaster.exe' 'Setup.exe!core/glide3x.dll' \
+            Setup.exe 'Setup.exe!core/TAK Remaster.exe' 'Setup.exe!core/glide3x.dll' 'Setup.exe!core/takremaster/Uninstall.exe' \
             'Setup.exe!core/takremaster/dxvk/d3d11.dll' 'Setup.exe!core/takremaster/dxvk/dxgi.dll'
       - name: Write the result into the READMEs
         run: |

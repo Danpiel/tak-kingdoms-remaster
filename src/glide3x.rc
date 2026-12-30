@@ -9,6 +9,12 @@ BEGIN
     BLOCK "040904E4"
     BEGIN
       VALUE "FileDescription", "TAK Remaster renderer (Glide 3 on Direct3D 11)"
+      VALUE "CompanyName", "Danpiel"
+      VALUE "LegalCopyright", "Copyright (c) 2026 Danpiel, MIT License"
+      VALUE "Comments", "https://github.com/Danpiel/tak-kingdoms-remaster"
+      VALUE "ProductName", "TAK Remaster"
+      VALUE "InternalName", "glide3x"
+      VALUE "OriginalFilename", "glide3x.dll"
       VALUE "FileVersion", "3.10"
       VALUE "Graphics Subsystem", " TAK Remaster (Direct3D 11)"
     END

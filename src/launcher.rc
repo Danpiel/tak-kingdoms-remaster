@@ -10,6 +10,12 @@ BEGIN
     BEGIN
       VALUE "FileDescription", "TAK Remaster launcher"
       VALUE "ProductName", "TAK Remaster"
+      VALUE "CompanyName", "Danpiel"
+      VALUE "LegalCopyright", "Copyright (c) 2026 Danpiel, MIT License"
+      VALUE "Comments", "https://github.com/Danpiel/tak-kingdoms-remaster"
+      VALUE "InternalName", "TAK Remaster"
+      VALUE "OriginalFilename", "TAK Remaster.exe"
+      VALUE "ProductVersion", "1.5.2"
       VALUE "FileVersion", "1.5.2"
     END
   END
