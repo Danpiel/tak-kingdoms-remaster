@@ -17,16 +17,17 @@
 
 * **Total Annihilation: Kingdoms from GOG, version 2.1.0.23** (it includes The Iron Plague): [page of the game](https://www.gog.com/game/total_annihilation_kingdoms). Other editions were not tested, and the installer says so when it finds one
 * **64-bit Windows 11**. Windows 10 should work too, but was not tested
-* A graphics card with Direct3D 11. Making the textures 4x also needs Vulkan, which the cards of recent years have with a current driver
-* About 13 GB of free space on the disk of the game during the installation. About 11 GB stay in use afterwards, less than 30 MB without the textures 4x
+* A graphics card with Direct3D 11. The output through Vulkan needs a card and a driver of recent years
+* About 11 GB of free space on the disk of the game, less than 30 MB without the textures 4x
+* Internet for the textures 4x: a download of 5.8 GB
 
 ## Installing
 
 1. Install the game from GOG and close it if it is running.
-2. Download `Setup.exe` (110 MB) from the [latest release](https://github.com/Danpiel/tak-kingdoms-remaster/releases/latest) and start it.
+2. Download `Setup.exe` (11 MB) from the [latest release](https://github.com/Danpiel/tak-kingdoms-remaster/releases/latest) and start it.
    The file is not signed, so Windows may show "Windows protected your PC". If you downloaded it from the release page, choose **More info** and **Run anyway**.
 3. Check the folder of the game. The installer usually finds it and says whether the version fits.
-4. Choose what to install. **Textures 4x** is ticked already, they can also be made later.
+4. Choose what to install. **Textures 4x** is ticked already, they can also be fetched later.
 5. Press **Install**.
 
 ![The installer](images/setup.png)
@@ -37,14 +38,14 @@ The files of the game are not changed. The remaster puts `TAK Remaster.exe`, `gl
 
 ## Textures 4x
 
-There are no finished textures in the download, because the pictures of the game belong to its owners. The installer takes them from your copy of the game and enlarges them on your graphics card.
+They are ready made: the installer downloads 5.8 GB and unpacks them at once, block by block.
 
-* **How long:** about 25 minutes on a Radeon RX 9060 XT. A slow card may need a few hours
+* **How long:** as long as your connection needs for 5.8 GB, about 10 minutes at 100 Mbit/s
 * **It can be interrupted at any time**, with **Stop** or by closing the window. Press **Go on** or start `Setup.exe` later: it goes on where it stopped
-* **Playing** meanwhile is possible, with fewer frames
-* Don't share the finished textures: they are made from the pictures of the game
-
-The installer deletes its tools and temporary files when the textures are ready.
+* **Playing** meanwhile is possible. Close the game before the end, or the finished textures can't be put into its folder: then press **Go on** once more
+* **Without internet:** download the files `TAK-Remaster-textures-1.bin`, `-2`, `-3` and so on from the [release with the textures](https://github.com/Danpiel/tak-kingdoms-remaster/releases/tag/textures-1) elsewhere and put them next to `Setup.exe`. The installer takes them from there
+* **They open only with the game:** their key is made of `data.hpi` and `terrain.hpi` in its folder
+* Don't share the unpacked textures: they are made from the pictures of the game
 
 ## The launcher and its modes
 
@@ -80,7 +81,7 @@ In the mode "Original graphics" the textures 4x, the unit detail and the smoothi
 
 ## Updating and removing
 
-**Update:** start the new `Setup.exe`. Settings and saved games stay, and finished textures are not made again.
+**Update:** start the new `Setup.exe`. Settings and saved games stay, and textures that are there already are not downloaded again.
 
 **Remove:** start `Setup.exe` or `takremaster\Uninstall.exe` in the folder of the game and press **Remove**. Only what the remaster added goes away. The files of the game and your saved games stay.
 
@@ -89,9 +90,8 @@ In the mode "Original graphics" the textures 4x, the unit detail and the smoothi
 * **The game doesn't start or the screen is black.** Change **Output** in the settings from Direct3D 11 to Vulkan or the other way round. Update the driver of the graphics card
 * **The original game starts without the remaster.** Look in the launcher which door is chosen. The remaster needs Glide to be selected in the game: the launcher and the installer do that, by hand it is `ChooseRenderer.exe`, entry Voodoo Banshee / Voodoo3
 * **Few frames in large battles.** Set **Unit detail** to ×4 or ×2
-* **"The graphics card has no Vulkan or needs a newer driver".** Update the driver and start `Setup.exe` again. Everything but the textures 4x works without it
-* **The textures were not finished.** Start `Setup.exe` again. If it fails again, the reason is in `takremaster\build\work\build.log`
-* **An N edition of Windows.** The textures may need the free Windows component **Media Feature Pack** (Settings, Optional features)
+* **"The 4x textures only fit the GOG version".** `data.hpi` or `terrain.hpi` in the folder of the game are different, for example after a mod. Everything but the textures 4x works without them. In GOG Galaxy the game can be repaired
+* **The textures are not complete.** Press **Go on** or start `Setup.exe` again: it fetches only what is missing
 * **The game closed with an error.** Set `Log=1` in `takremaster.ini`, make it happen again and [report it](https://github.com/Danpiel/tak-kingdoms-remaster/issues) with `takremaster.log` from the folder of the game
 
 ## The settings file
@@ -114,7 +114,7 @@ Setup.exe --install "D:\Games\Total Annihilation Kingdoms"
 Setup.exe --remove "D:\Games\Total Annihilation Kingdoms"
 ```
 
-After `--install` and the folder you can add `--no-textures` (without the textures 4x), `--no-shortcuts` (no shortcut on the desktop) and `--again` (make the textures again).
+After `--install` and the folder you can add `--no-textures` (without the textures 4x), `--no-shortcuts` (no shortcut on the desktop) and `--again` (download the textures again).
 
 ## Known limits
 

@@ -1,8 +1,8 @@
-// Installs TAK Remaster into a copy of Total Annihilation: Kingdoms (GOG 2.1.0.23), makes the 4x textures out of the player's own game files, and takes everything back out.
+// Installs TAK Remaster into a copy of Total Annihilation: Kingdoms (GOG 2.1.0.23), fetches the finished 4x textures, and takes everything back out.
 //
 // The files it brings along are a zip appended to the program (see build.py). The copy of the program in the game folder has none of them and only removes.
 // Nothing of the game itself is changed: files are added beside it and listed in takremaster\installed.json before the first one is copied.
-// The textures are made by a small Python with its tools (builder/build_all.py) in takremaster\build. That takes a while, can be interrupted and goes on when the installer is started again.
+// The textures come from the internet, or from files next to this program, in blocks that are written into takremaster\build. That can be interrupted and goes on when the installer is started again.
 //
 // Without a window: --install <game> [--no-textures] [--again] [--no-shortcuts], --remove <game>
 using System;
@@ -14,6 +14,7 @@ using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Net;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
@@ -26,7 +27,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("TAK Remaster")]
 [assembly: AssemblyProduct("TAK Remaster")]
-[assembly: AssemblyVersion("1.4.2.0")]
+[assembly: AssemblyVersion("1.5.0.0")]
 
 /// <summary>Texts in two languages: Russian for everyone who has it anywhere in Windows, also as a keyboard only.</summary>
 static class L
@@ -40,7 +41,7 @@ static class L
 class SetupException : Exception { public SetupException(string message, Exception inner = null) : base(message, inner) { } }
 class CancelledException : Exception { }
 
-/// <summary>What the installer brings along: files of the parts "core", "ru", "en" and "build".</summary>
+/// <summary>What the installer brings along: files of the parts "core", "ru", "en" and "set" (what the textures consist of, see TextureSet).</summary>
 class Payload : IDisposable
 {
 	public class Item { public string Part, Path, Hash; public long Size; }
@@ -76,6 +77,8 @@ class Payload : IDisposable
 	}
 	public long SizeOf(string part) { return Items.Where(i => i.Part == part).Sum(i => i.Size); }
 	public Stream Read(Item item) { return zip.GetEntry(item.Part + "/" + item.Path.Replace('\\', '/')).Open(); }
+	public byte[] ReadAll(string part, string path) { using (var from = Read(Items.Single(i => i.Part == part && i.Path == path))) using (var to = new MemoryStream()) { from.CopyTo(to); return to.ToArray(); } }
+	TextureSet textures; public TextureSet Textures { get { return textures ?? (textures = new TextureSet(Encoding.UTF8.GetString(ReadAll("set", "set.txt")))); } }
 	public void Dispose() { zip.Dispose(); }
 
 	/// <summary>A part of a file as a stream of its own.</summary>
@@ -100,6 +103,57 @@ class Payload : IDisposable
 		public override void SetLength(long value) { throw new NotSupportedException(); }
 		public override void Write(byte[] buffer, int offset, int count) { throw new NotSupportedException(); }
 		protected override void Dispose(bool disposing) { if (disposing) file.Dispose(); base.Dispose(disposing); }
+	}
+}
+
+/// <summary>The finished 4x textures. They are too large for one program, so they lie in files of their own, in blocks that can be fetched one by one.
+/// Their key is made of files of the game: without the game they cannot be read. installer/textures.py packs them.</summary>
+class TextureSet
+{
+	public class Block { public string Name, File, Hash; public long Offset, Start; public int Size, Packed, Volume; }
+	public readonly List<Block> Blocks = new List<Block>(); public readonly string Id; readonly string check;
+	public TextureSet(string text)
+	{
+		foreach (var line in text.Split('\n'))
+		{
+			var f = line.Split('\t'); if (f[0] == "key") check = f[1];
+			if (f.Length == 7) Blocks.Add(new Block { Name = f[0] + " " + f[1], File = f[0], Offset = long.Parse(f[1]), Size = int.Parse(f[2]), Volume = int.Parse(f[3]), Start = long.Parse(f[4]), Packed = int.Parse(f[5]), Hash = f[6] });
+		}
+		Id = Hash(Encoding.UTF8.GetBytes(text)).Substring(0, 12);
+	}
+	public long Size { get { return Blocks.Sum(b => (long)b.Size); } }
+	public long Packed { get { return Blocks.Sum(b => (long)b.Packed); } }
+	public static string FileName(int volume) { return "TAK-Remaster-textures-" + volume + ".bin"; }
+	static string Hex(byte[] b) { return BitConverter.ToString(b).Replace("-", "").ToLowerInvariant(); }
+	public static string Hash(byte[] b) { using (var sha = new SHA256CryptoServiceProvider()) return Hex(sha.ComputeHash(b)); }
+
+	/// <summary>The key, or null when the folder holds another edition of the game.</summary>
+	public byte[] KeyOf(string game)
+	{
+		using (var sha = new SHA256CryptoServiceProvider())
+		{
+			using (var all = new CryptoStream(Stream.Null, sha, CryptoStreamMode.Write))
+			{
+				var salt = Encoding.ASCII.GetBytes("TAK Remaster textures\n"); all.Write(salt, 0, salt.Length);
+				foreach (var f in new[] { "data.hpi", "terrain.hpi" }) { string file = Path.Combine(game, f); if (!File.Exists(file)) return null; using (var s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) s.CopyTo(all, 1 << 20); }
+			}
+			return Hash(sha.Hash.Concat(Encoding.ASCII.GetBytes("check")).ToArray()) == check ? sha.Hash : null;
+		}
+	}
+	public static byte[] Decrypt(byte[] b, byte[] key, string name)
+	{
+		using (var sha = new SHA256CryptoServiceProvider()) using (var aes = new AesCryptoServiceProvider { Key = key, IV = sha.ComputeHash(Encoding.UTF8.GetBytes(name)).Take(16).ToArray() }) using (var d = aes.CreateDecryptor()) return d.TransformFinalBlock(b, 0, b.Length);
+	}
+	// LZMS, a part of Windows since version 8
+	[DllImport("cabinet.dll", SetLastError = true)] static extern bool CreateDecompressor(uint method, IntPtr memory, out IntPtr handle);
+	[DllImport("cabinet.dll", SetLastError = true)] static extern bool Decompress(IntPtr handle, byte[] from, IntPtr fromSize, byte[] to, IntPtr toSize, out IntPtr size);
+	[DllImport("cabinet.dll")] static extern bool CloseDecompressor(IntPtr handle);
+	public static byte[] Unpack(byte[] b, int size)
+	{
+		IntPtr handle, n; var to = new byte[size];
+		if (!CreateDecompressor(5, IntPtr.Zero, out handle)) throw new Win32Exception();
+		try { if (!Decompress(handle, b, (IntPtr)b.Length, to, (IntPtr)size, out n)) throw new Win32Exception(); } finally { CloseDecompressor(handle); }
+		if ((long)n != size) throw new InvalidDataException(); return to;
 	}
 }
 
@@ -144,8 +198,7 @@ class Record
 
 class Setup
 {
-	public const string Version = "1.4.2"; public const int TexturesVersion = 1;
-	public const long TexturesSize = 10900L << 20, WorkSize = 1500L << 20;
+	public const string Version = "1.5"; public const int TexturesVersion = 1;
 	const string RendererKey = @"Software\Cavedog Entertainment\Kingdoms\RendererOptions";
 	public static readonly string[] Packs = { "terrain.idx", "terrain.det", "terrain.bin", "sprites.idx", "sprites.pic", "sprites.bin", "effects.idx", "effects.bin", "units.bin" };
 	// Belonged to earlier versions
@@ -155,15 +208,12 @@ class Setup
 
 	public Action<string, double> Report = delegate { };
 	public readonly List<string> Notes = new List<string>();
-	volatile bool cancelled; Process builder; readonly object gate = new object();
+	volatile bool cancelled, failed; readonly List<HttpWebRequest> requests = new List<HttpWebRequest>();
 	public void Reset() { cancelled = false; Notes.Clear(); HasFailed = false; }
 
 	/// <summary>Stops the work. What is ready stays, the installer can go on later.</summary>
-	public void Cancel() { cancelled = true; lock (gate) if (builder != null) Kill(builder); }
-	static void Kill(Process p)
-	{
-		try { using (var k = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "taskkill.exe"), "/T /F /PID " + p.Id) { UseShellExecute = false, CreateNoWindow = true })) k.WaitForExit(10000); } catch (InvalidOperationException) { } catch (Win32Exception) { }
-	}
+	public void Cancel() { cancelled = true; AbortRequests(); }
+	void AbortRequests() { HttpWebRequest[] all; lock (requests) all = requests.ToArray(); foreach (var r in all) r.Abort(); }
 	void CheckCancelled() { if (cancelled) throw new CancelledException(); }
 
 	// --- The game
@@ -217,8 +267,8 @@ class Setup
 	/// <summary>Space that has to be free: textures that are there already are replaced one after the other.</summary>
 	public static long Needed(Payload payload, Options o)
 	{
-		long n = payload.SizeOf("core") + payload.SizeOf("build");
-		if (o.Textures) { n += TexturesSize + WorkSize; string w = Path.Combine(o.Game, @"takremaster\build"); if (Directory.Exists(w)) n -= new DirectoryInfo(w).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length); }
+		long n = payload.SizeOf("core");
+		if (o.Textures) { n += payload.Textures.Size; string w = Path.Combine(o.Game, @"takremaster\build"); if (Directory.Exists(w)) n -= new DirectoryInfo(w).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length); }
 		return Math.Max(n, 100L << 20);
 	}
 
@@ -248,7 +298,10 @@ class Setup
 			bool textures = o.Textures && (o.Again || record.Textures != TexturesVersion || !HasTextures(game)), pictures = !File.Exists(Path.Combine(dir, @"launcher\menu.jpg"));
 			// Written down before they are there: then they are removed too when something goes wrong later
 			if (textures) { record.Textures = 0; record.Files = record.Files.Union(Packs.Select(p => @"takremaster\" + p)).ToList(); record.Save(game); }
-			if (textures || pictures) Build(payload, game, work, textures, o.Again, record);
+			byte[] key = null;
+			if (textures || pictures) { Report(L.T("Проверяю файлы игры…", "Checking the files of the game…"), 0); key = payload.Textures.KeyOf(game); }
+			if (pictures && key != null) MakePictures(payload, dir, key);
+			if (textures) FetchTextures(payload.Textures, key, dir, work, o.Again, record);
 			else if (record.Textures == TexturesVersion) DeleteFolder(work);
 			MakeShortcuts(game, record, o.Shortcuts); record.Save(game);
 		}
@@ -285,63 +338,106 @@ class Setup
 		using (var from = File.OpenRead(own)) using (var file = File.Create(to)) for (int n; left > 0 && (n = from.Read(b, 0, (int)Math.Min(b.Length, left))) > 0; left -= n) file.Write(b, 0, n);
 	}
 
-	static string StepText(string step)
+	/// <summary>The pictures of the launcher. Without them it draws plain shapes.</summary>
+	static void MakePictures(Payload payload, string dir, byte[] key)
 	{
-		switch (step)
-		{
-			case "unpack": return L.T("Распаковываю картинки игры", "Unpacking the pictures of the game");
-			case "card": return L.T("Выбираю видеокарту", "Choosing the graphics card");
-			case "launcher": return L.T("Рисую лаунчер", "Drawing the launcher");
-			case "units": return L.T("Текстуры отрядов", "Textures of the units");
-			case "effects": return L.T("Огонь, взрывы, заклинания", "Fire, explosions, spells");
-			case "interface": return L.T("Интерфейс и шрифты", "Interface and letters");
-			case "objects": return L.T("Деревья, камни, значки", "Trees, rocks, icons");
-			case "menu": return L.T("Главное меню", "Main menu");
-			case "join": return L.T("Собираю картинки вместе", "Putting the pictures together");
-			case "ground": return L.T("Земля, самый долгий шаг", "The ground, the longest step");
-			case "check": return L.T("Проверяю", "Checking");
-			default: return L.T("Кладу текстуры в папку игры", "Putting the textures into the folder of the game");
-		}
+		string to = Path.Combine(dir, "launcher"); Directory.CreateDirectory(to);
+		using (var zip = new ZipArchive(new MemoryStream(TextureSet.Decrypt(payload.ReadAll("set", "launcher.bin"), key, "launcher"))))
+			foreach (var e in zip.Entries.OrderBy(e => e.Name == "menu.jpg")) using (var from = e.Open()) using (var file = File.Create(Path.Combine(to, e.Name))) from.CopyTo(file);      // (menu.jpg last: it says that all are there)
 	}
 
-	/// <summary>Makes the pictures. A failure does not undo the rest: the remaster works without its textures too.</summary>
-	void Build(Payload payload, string game, string work, bool textures, bool again, Record record)
+	/// <summary>Brings the finished textures: from files next to this program, or else from the internet. A failure does not undo the rest: the remaster works without them too.</summary>
+	void FetchTextures(TextureSet set, byte[] key, string dir, string work, bool again, Record record)
 	{
-		string ready = Path.Combine(work, "ready-" + Version);
-		Report(L.T("Готовлю инструменты для текстур…", "Preparing the tools for the textures…"), 0);
-		if (again && Directory.Exists(Path.Combine(work, "work"))) Directory.Delete(Path.Combine(work, "work"), true);
-		if (!File.Exists(ready))
+		if (key == null) { Notes.Add(L.T("Текстуры 4x подходят только к версии GOG: здесь другие data.hpi или terrain.hpi. Всё остальное установлено.", "The 4x textures only fit the GOG version: data.hpi or terrain.hpi are different here. Everything else is installed.")); HasFailed = true; return; }
+		string list = Path.Combine(work, "done-" + set.Id + ".txt");
+		if (again || !File.Exists(list)) DeleteFolder(work);      // (earlier versions have left their tools there)
+		Directory.CreateDirectory(work); if (!File.Exists(list)) File.WriteAllText(list, "");
+		var done = new HashSet<string>(File.ReadAllLines(list)); var rest = new Queue<TextureSet.Block>();
+		foreach (var f in set.Blocks.GroupBy(b => b.File))
+			using (var file = new FileStream(Path.Combine(work, f.Key), FileMode.OpenOrCreate)) { long size = f.Sum(b => (long)b.Size); bool whole = file.Length == size; if (!whole) file.SetLength(size); foreach (var b in f) if (!whole || !done.Contains(b.Name + " ok")) rest.Enqueue(b); }
+		long all = set.Packed, before = all - rest.Sum(b => (long)b.Packed); Exception problem = null; failed = false; received = before;
+		bool local = set.Blocks.Select(b => b.Volume).Distinct().All(v => File.Exists(BesideMe(v))); var clock = Stopwatch.StartNew();
+		ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072; ServicePointManager.DefaultConnectionLimit = 16;      // TLS 1.2
+		using (var log = new FileStream(list, FileMode.Append))
 		{
-			foreach (var d in new[] { "python", "builder" }) if (Directory.Exists(Path.Combine(work, d))) Directory.Delete(Path.Combine(work, d), true);
-			foreach (var i in payload.Items.Where(i => i.Part == "build")) { CheckCancelled(); Unpack(payload, i, work); }
-			File.WriteAllText(ready, "");
+			var threads = Enumerable.Range(0, Math.Max(2, Math.Min(6, Environment.ProcessorCount))).Select(n => new Thread(() =>
+			{
+				try
+				{
+					for (;;)
+					{
+						TextureSet.Block b; lock (rest) { if (cancelled || failed || rest.Count == 0) return; b = rest.Dequeue(); }
+						var data = TextureSet.Unpack(TextureSet.Decrypt(Get(b), key, b.Name), b.Size);
+						using (var file = new FileStream(Path.Combine(work, b.File), FileMode.Open, FileAccess.Write, FileShare.ReadWrite)) { file.Position = b.Offset; file.Write(data, 0, data.Length); file.Flush(true); }
+						var line = Encoding.UTF8.GetBytes(b.Name + " ok\n"); lock (log) { log.Write(line, 0, line.Length); log.Flush(true); }
+					}
+				}
+				catch (Exception e) { lock (rest) if (!cancelled && problem == null && !(e is CancelledException)) problem = e; failed = true; AbortRequests(); }
+			}) { IsBackground = true }).ToList();
+			threads.ForEach(t => t.Start());
+			while (!threads.All(t => t.Join(100)))
+			{
+				long now = Interlocked.Read(ref received); double spent = clock.Elapsed.TotalMinutes; string left = "";
+				if (now - before > all / 100 && spent > .15) left = L.T(", осталось примерно ", ", about ") + (int)Math.Ceiling(spent / (now - before) * (all - now)) + L.T(" мин", " min left");
+				Report((local ? L.T("Распаковываю текстуры, ", "Unpacking the textures, ") : L.T("Скачиваю текстуры, ", "Downloading the textures, ")) + SizeText(now) + L.T(" из ", " of ") + SizeText(all) + left, .99 * now / all);
+			}
 		}
-		var start = new ProcessStartInfo(Path.Combine(work, @"python\python.exe"), "\"" + Path.Combine(work, @"builder\build_all.py") + "\" --game \"" + game + "\" --work \"" + Path.Combine(work, "work") + "\"" + (textures ? "" : " --launcher-only"))
-		{ UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, StandardOutputEncoding = Encoding.UTF8, WorkingDirectory = work };
-		string step = "unpack", error = null; bool done = false; double part = 0, first = -1; var clock = Stopwatch.StartNew(); double firstTime = 0;
-		lock (gate) { CheckCancelled(); builder = Process.Start(start); }
-		for (string line; (line = builder.StandardOutput.ReadLine()) != null;)
-		{
-			var f = line.Split(new[] { ' ' }, 2);
-			if (f[0] == "STEP") step = f[1]; else if (f[0] == "ERROR") error = f[1]; else if (f[0] == "DONE") done = true;
-			else if (f[0] == "PROGRESS") { part = int.Parse(f[1]) / 1000.0; if (first < 0) { first = part; firstTime = clock.Elapsed.TotalMinutes; } } else continue;
-			double spent = clock.Elapsed.TotalMinutes - firstTime; string left = "";
-			if (textures && first >= 0 && part - first > .03 && spent > .5) { int m = (int)Math.Ceiling(spent / (part - first) * (1 - part)); left = L.T(", осталось примерно ", ", about ") + m + L.T(" мин", " min left"); }
-			Report((textures ? L.T("Текстуры: ", "Textures: ") : "") + StepText(step) + "…" + left, part);
-		}
-		builder.WaitForExit(); int code = builder.ExitCode; lock (gate) { builder.Dispose(); builder = null; }
-		if (cancelled)
-		{
-			Notes.Add(L.T("Игра уже работает, но текстуры не доделаны. Нажмите «Продолжить» или запустите установщик позже: он начнёт с того же места.", "The game works already, but the textures are not finished. Press Go on, or start the installer later: it goes on where it stopped.")); return;
-		}
-		if (done && code == 0) { if (textures) { record.Textures = TexturesVersion; record.Save(game); } DeleteFolder(work); return; }
-		if (error == "NOGPU") Notes.Add(L.T("Видеокарта не поддерживает Vulkan или ей нужен новый драйвер, поэтому текстуры 4x не сделаны. Всё остальное установлено.", "The graphics card has no Vulkan or needs a newer driver, so there are no 4x textures. Everything else is installed."));
-		else Notes.Add(L.T("Текстуры 4x сделать не удалось, всё остальное установлено. Подробности: ", "The 4x textures could not be made, everything else is installed. Details: ") + Path.Combine(work, @"work\build.log") + (error == null ? "" : "\n" + (error.Length > 300 ? error.Substring(0, 300) : error)));
-		HasFailed = true;
+		if (cancelled) { Notes.Add(L.T("Игра уже работает, но текстуры не докачаны. Нажмите «Продолжить» или запустите установщик позже: он начнёт с того же места.", "The game works already, but the textures are not complete. Press Go on, or start the installer later: it goes on where it stopped.")); return; }
+		if (problem is DownloadException) { Notes.Add(L.T("Текстуры не докачаны: ", "The textures are not complete: ") + problem.Message + L.T("\nВсё остальное установлено. Нажмите «Продолжить», когда интернет заработает: скачанное сохранилось.", "\nEverything else is installed. Press Go on when the connection works again: what was downloaded is kept.")); HasFailed = true; return; }
+		if (problem is IOException || problem is UnauthorizedAccessException) throw problem;
+		if (problem != null) throw new SetupException(problem.ToString(), problem);
+
+		Report(L.T("Кладу текстуры в папку игры…", "Putting the textures into the folder of the game…"), .99);
+		// A running game keeps the old ones open: then nothing is replaced yet
+		foreach (var f in Packs.Select(p => Path.Combine(dir, p)).Where(File.Exists)) using (new FileStream(f, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
+		foreach (var f in Packs) { string to = Path.Combine(dir, f); File.Delete(to); File.Move(Path.Combine(work, f), to); }
+		record.Textures = TexturesVersion; record.Save(Path.GetDirectoryName(dir)); DeleteFolder(work);
 	}
+
+	class DownloadException : Exception { public DownloadException(string message, Exception inner) : base(message, inner) { } }
+	long received;
+	static string BesideMe(int volume) { return Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), TextureSet.FileName(volume)); }
+
+	byte[] Get(TextureSet.Block b)
+	{
+		string file = BesideMe(b.Volume);
+		if (File.Exists(file)) using (var from = File.OpenRead(file)) { from.Position = b.Start; var data = Read(from, b.Packed); if (data != null && TextureSet.Hash(data) == b.Hash) { Interlocked.Add(ref received, b.Packed); return data; } }
+		for (int i = 0; ; i++)
+		{
+			long had = 0; string problem; Exception inner = null;
+			try { var data = Download(b, ref had); if (data != null && TextureSet.Hash(data) == b.Hash) return data; problem = L.T("данные пришли с ошибками", "the data arrived damaged"); }
+			catch (WebException e) { problem = e.Message; inner = e; var a = e.Response as HttpWebResponse; if (a != null) { if (a.StatusCode == HttpStatusCode.NotFound) i = 99; a.Close(); } }
+			catch (IOException e) { problem = e.Message; inner = e; }
+			Interlocked.Add(ref received, -had);
+			for (int w = 0; w < 10 << i && i < 5; w++) { if (cancelled || failed) throw new CancelledException(); Thread.Sleep(100); }      // 1, 2, 4, 8, 16 seconds
+			if (cancelled || failed) throw new CancelledException();
+			if (i >= 5) throw new DownloadException(problem, inner);
+		}
+	}
+	// TAKR_TEXTURES: another address, for the tests
+	static readonly string Site = Environment.GetEnvironmentVariable("TAKR_TEXTURES") ?? "https://github.com/Danpiel/tak-kingdoms-remaster/releases/download/textures-" + TexturesVersion + "/";
+	byte[] Download(TextureSet.Block b, ref long had)
+	{
+		var request = (HttpWebRequest)WebRequest.Create(Site + TextureSet.FileName(b.Volume)); request.UserAgent = "TAK-Remaster-Setup"; request.Timeout = request.ReadWriteTimeout = 30000; request.AddRange(b.Start, b.Start + b.Packed - 1);
+		lock (requests) requests.Add(request);
+		try
+		{
+			if (cancelled || failed) throw new CancelledException();
+			using (var answer = (HttpWebResponse)request.GetResponse()) using (var from = answer.GetResponseStream())
+			{
+				if (answer.StatusCode != HttpStatusCode.PartialContent) throw new IOException("HTTP " + (int)answer.StatusCode);
+				var data = new byte[b.Packed]; int at = 0;
+				for (int n; at < data.Length && (n = from.Read(data, at, Math.Min(1 << 16, data.Length - at))) > 0; at += n) { had += n; Interlocked.Add(ref received, n); }
+				return at == data.Length ? data : null;
+			}
+		}
+		finally { lock (requests) requests.Remove(request); }
+	}
+	static byte[] Read(Stream from, int size) { var data = new byte[size]; int at = 0; for (int n; at < size && (n = from.Read(data, at, size - at)) > 0;) at += n; return at == size ? data : null; }
 	public bool HasFailed;
-	// Tools and temporary files; when something holds one of them, the rest goes and the next start tries again
-	static void DeleteFolder(string folder) { try { if (!Directory.Exists(folder)) return; foreach (var f in Directory.GetFiles(folder, "ready-*")) File.Delete(f); Directory.Delete(folder, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+	// What is only half there; when something holds one of the files, the rest goes and the next start tries again
+	static void DeleteFolder(string folder) { try { if (!Directory.Exists(folder)) return; foreach (var f in Directory.GetFiles(folder, "done-*")) File.Delete(f); Directory.Delete(folder, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
 
 	// --- Shortcuts
 
@@ -483,12 +579,12 @@ class SetupWindow : Form
 		catch (ArgumentException) { } catch (IOException e) { problem = e.Message; } catch (UnauthorizedAccessException e) { problem = e.Message; } catch (SetupException e) { problem = e.Message; }
 		isValid = problem == null;
 		if (!isGame && installed) problem = L.T("Самой игры здесь уже нет, а ремастер остался: его можно удалить.", "The game itself is gone, but the remaster is still here: it can be removed.");
-		state.Text = problem ?? (unfinished ? L.T("Ремастер стоит, но текстуры не доделаны. Установка продолжится с того же места.", "The remaster is here, but its textures are not finished. The installation will go on where it stopped.") : installed ? L.T("Ремастер здесь уже стоит: его можно обновить или удалить.", "The remaster is here already: it can be updated or removed.")
+		state.Text = problem ?? (unfinished ? L.T("Ремастер стоит, но текстуры не докачаны. Установка продолжится с того же места.", "The remaster is here, but its textures are not complete. The installation will go on where it stopped.") : installed ? L.T("Ремастер здесь уже стоит: его можно обновить или удалить.", "The remaster is here already: it can be updated or removed.")
 			: payload == null ? L.T("В этой папке нет ремастера.", "There is no remaster in this folder.") : isKnown ? L.T("Игра найдена, версия подходит.", "The game was found, its version fits.") : L.T("Игра найдена, но это не версия GOG 2.1.0.23, на которой ремастер проверен. Он может не заработать, тогда его можно удалить.", "The game was found, but it is not GOG 2.1.0.23, the version the remaster was tested with. It may not work; then it can be removed."));
 		state.ForeColor = isValid ? (isKnown || installed ? SystemColors.ControlText : Color.DarkGoldenrod) : Color.Firebrick;
 		remove.Visible = installed || payload == null; remove.Enabled = installed && !isBusy;
 		install.Text = unfinished ? L.T("Продолжить", "Go on") : installed ? L.T("Обновить", "Update") : L.T("Установить", "Install");
-		if (payload != null) note.Text = ready ? L.T("Уже есть, заново делать не нужно.", "They are here already and need not be made again.") : L.T("Делает видеокарта из картинок вашей игры: от 20 минут до нескольких часов.\nМожно прервать и продолжить позже. В это время лучше не играть.", "Made from the pictures of your game on the graphics card: 20 minutes to a few hours.\nThis can be interrupted and continued later. Better not play meanwhile.");
+		if (payload != null) note.Text = ready ? L.T("Уже есть, заново качать не нужно.", "They are here already and need not be downloaded again.") : L.T("Готовые, скачиваются из интернета: ", "Finished ones from the internet, a download of ") + Setup.SizeText(payload.Textures.Packed) + L.T(".\nМожно прервать и продолжить позже.", ".\nThis can be interrupted and continued later.");
 		hasReady = ready; ShowState();
 	}
 	bool hasReady;
@@ -497,7 +593,7 @@ class SetupWindow : Form
 	{
 		if (payload == null) return;
 		textures.Enabled = !isBusy && !hasReady; install.Enabled = isValid && !isBusy; space.Text = ""; if (!isValid) return;
-		try { long n = Setup.Needed(payload, Chosen()), free = Setup.FreeSpace(Folder); space.Text = L.T("Нужно места: ", "Space needed: ") + Setup.SizeText(n) + L.T(", свободно: ", ", free: ") + Setup.SizeText(free) + (textures.Checked && !hasReady ? L.T(". После установки останется занято ", ". After the installation it takes ") + Setup.SizeText(Setup.TexturesSize) : ""); space.ForeColor = n > free ? Color.Firebrick : SystemColors.ControlText; }
+		try { long n = Setup.Needed(payload, Chosen()), free = Setup.FreeSpace(Folder); space.Text = L.T("Нужно места: ", "Space needed: ") + Setup.SizeText(n) + L.T(", свободно: ", ", free: ") + Setup.SizeText(free) + (textures.Checked && !hasReady ? L.T(". После установки останется занято ", ". After the installation it takes ") + Setup.SizeText(payload.Textures.Size) : ""); space.ForeColor = n > free ? Color.Firebrick : SystemColors.ControlText; }
 		catch (Exception e) { if (!(e is ArgumentException || e is IOException || e is UnauthorizedAccessException)) throw; }
 	}
 

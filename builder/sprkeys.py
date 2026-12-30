@@ -2,7 +2,7 @@
 import sys, os, glob, ctypes, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import gaf
 from where import X, G
-_h = ctypes.CDLL(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'hash64.dll')).hash64; _h.restype = ctypes.c_uint64; _h.argtypes = (ctypes.c_char_p, ctypes.c_size_t, ctypes.c_uint64)
+_h = ctypes.CDLL(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'build', 'hash64.dll')).hash64; _h.restype = ctypes.c_uint64; _h.argtypes = (ctypes.c_char_p, ctypes.c_size_t, ctypes.c_uint64)
 def h64(b, seed=0x9E3779B97F4A7C15): return _h(b, len(b), seed)
 def pow2(w, h):
     a = 1 << max(0, w - 1).bit_length(); b = 1 << max(0, h - 1).bit_length()
