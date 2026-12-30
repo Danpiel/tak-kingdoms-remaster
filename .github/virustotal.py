@@ -1,7 +1,8 @@
-"""virustotal.py <folder> <file>...: has VirusTotal scan files and shows which antivirus programs object.
+"""virustotal.py <folder> <version> <file>...: has VirusTotal scan the files of a release and writes the result into README.md and README.ru.md, between the marks "virustotal".
+Without a version ("") the result is only shown: for files that aren't released yet.
 <file>: a name in the folder, or Setup.exe!core/some.dll for a file in the zip that Setup.exe carries. The key comes from the variable VT_API_KEY.
 VirusTotal takes files of up to 650 MB, and four requests a minute from a free key."""
-import sys, os, json, time, hashlib, uuid, zipfile, urllib.request, urllib.error
+import sys, os, json, time, hashlib, uuid, zipfile, datetime, urllib.request, urllib.error
 API = os.environ.get('VT_URL', 'https://www.virustotal.com/api/v3'); PAUSE = float(os.environ.get('VT_PAUSE', 16)); KEY = os.environ.get('VT_API_KEY', '').strip(); last = 0
 
 def ask(path, data=None, allowed=(404,), **headers):
@@ -39,16 +40,27 @@ def result(name, number):
         time.sleep(PAUSE)
     sys.exit('VirusTotal has not finished ' + name)
 
+TEXT = {
+    'README.md': ('| File | Antivirus programs that object | |', '%s of %d', 'report', '*Files of [version %s](../../releases/tag/v%s), checked on %s ([log](%s)).*', '%Y-%m-%d', 'Names with `ml` or `confidence` in the reports are guesses of machine learning. New programs without a signature get them easily.'),
+    'README.ru.md': ('| Файл | Сколько антивирусов против | |', '%s из %d', 'отчёт', '*Файлы [версии %s](../../releases/tag/v%s), проверено %s ([журнал](%s)).*', '%d.%m.%Y', 'Названия с `ml` или `confidence` в отчётах — это догадки машинного обучения. Новые программы без подписи легко под них попадают.')}
+def table(rows, version, language):
+    head, of, report, foot, day, alarm = TEXT[language]; out = [head, '| --- | --- | --- |']
+    for name, sha, n, bad in rows:
+        label = ' → '.join('`%s`' % p.split('/')[-1] for p in name.split('!'))
+        out.append('| %s | %s%s | [%s](https://www.virustotal.com/gui/file/%s) |' % (label, of % ('**%d**' % len(bad), n), ' (%s)' % ', '.join(bad) if bad else '', report, sha))
+    log = '%s/%s/actions/runs/%s' % tuple(os.environ.get(k, '') for k in ('GITHUB_SERVER_URL', 'GITHUB_REPOSITORY', 'GITHUB_RUN_ID'))
+    return '\n'.join(out + (['', foot % (version, version, datetime.date.today().strftime(day), log)] if version else []) + (['', alarm] if any(r[3] for r in rows) else []))
+
 if __name__ == '__main__':
-    folder, names = sys.argv[1], sys.argv[2:]
+    folder, version, names = sys.argv[1], sys.argv[2].lstrip('v'), sys.argv[3:]
     if not KEY: sys.exit('The secret VT_API_KEY is missing: gh secret set VT_API_KEY')
     def load(name):
         outer, _, inner = name.partition('!')
         if not inner: return open(os.path.join(folder, outer), 'rb').read()
         with zipfile.ZipFile(os.path.join(folder, outer)) as z: return z.read(inner)
-    sent = [(n, *send(n.split('!')[-1].split('/')[-1], load(n))) for n in names]; out = ['| File | Antivirus programs that object | |', '| --- | --- | --- |']
-    for name, sha, number in sent:
-        n, bad = result(name, number); label = ' → '.join('`%s`' % p.split('/')[-1] for p in name.split('!'))
-        out.append('| %s | **%d** of %d%s | [report](https://www.virustotal.com/gui/file/%s) |' % (label, len(bad), n, ' (%s)' % ', '.join(bad) if bad else '', sha))
-    print('\n'.join(out))
-    if 'GITHUB_STEP_SUMMARY' in os.environ: open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8').write('\n'.join(out) + '\n')
+    sent = [(n, *send(n.split('!')[-1].split('/')[-1], load(n))) for n in names]; rows = [(n, sha, *result(n, number)) for n, sha, number in sent]
+    START, END = '<!-- virustotal: written by .github/virustotal.py -->', '<!-- /virustotal -->'
+    for f in TEXT if version else ():
+        s = open(f, encoding='utf-8', newline='').read(); a, b = s.index(START) + len(START), s.index(END)
+        open(f, 'w', encoding='utf-8', newline='').write(s[:a] + '\n' + table(rows, version, f) + '\n' + s[b:])
+    if 'GITHUB_STEP_SUMMARY' in os.environ: open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8').write(table(rows, version, 'README.md') + '\n')

@@ -17,7 +17,11 @@ You can check it yourself:
 * **GitHub builds `Setup.exe`**, not somebody's computer: from the code in this repository, [in public](../../actions/workflows/build.yml). Every release since 1.5.2 has a [signed build record](../../attestations). To compare your download with it: `gh attestation verify Setup.exe --repo Danpiel/tak-kingdoms-remaster`
 * **Building it yourself gives the same programs:** `build.sh` makes `TAK Remaster.exe` and `glide3x.dll` byte for byte as they are in `Setup.exe`
 * **The textures it downloads are only data.** Each piece is compared with a [list in this repository](installer/set/set.txt)
-* **An antivirus program may still object:** the programs are new and not signed by a company, which some of them distrust. The build record tells you whether your file is the one GitHub has built from this code
+* **An antivirus program may still object:** the programs are new and not signed by a company, which some of them distrust. The build record tells you whether your file is the one GitHub has built from this code. [How to get a file out of quarantine](docs/GUIDE.md#a-file-is-in-quarantine)
+* **VirusTotal** has about 70 antivirus programs look at every release. Here is what they say:
+
+<!-- virustotal: written by .github/virustotal.py -->
+<!-- /virustotal -->
 
 ## About the remaster
 

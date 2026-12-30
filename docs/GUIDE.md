@@ -9,6 +9,7 @@
 * [Settings](#settings)
 * [Updating and removing](#updating-and-removing)
 * [When something doesn't work](#when-something-doesnt-work)
+* [A file is in quarantine](#a-file-is-in-quarantine)
 * [The settings file](#the-settings-file)
 * [Installing without a window](#installing-without-a-window)
 * [Known limits](#known-limits)
@@ -88,11 +89,24 @@ In the mode "Original graphics" the textures 4x, the unit detail and the smoothi
 ## When something doesn't work
 
 * **The game doesn't start or the screen is black.** Change **Output** in the settings from Direct3D 11 to Vulkan or the other way round. Update the driver of the graphics card
+* **An antivirus program has taken a file away.** See [A file is in quarantine](#a-file-is-in-quarantine)
 * **The original game starts without the remaster.** Look in the launcher which door is chosen. The remaster needs Glide to be selected in the game: the launcher and the installer do that, by hand it is `ChooseRenderer.exe`, entry Voodoo Banshee / Voodoo3
 * **Few frames in large battles.** Set **Unit detail** to ×4 or ×2
 * **"The 4x textures only fit the GOG version".** `data.hpi` or `terrain.hpi` in the folder of the game are different, for example after a mod. Everything but the textures 4x works without them. In GOG Galaxy the game can be repaired
 * **The textures are not complete.** Press **Go on** or start `Setup.exe` again: it fetches only what is missing
 * **The game closed with an error.** Set `Log=1` in `takremaster.ini`, make it happen again and [report it](https://github.com/Danpiel/tak-kingdoms-remaster/issues) with `takremaster.log` from the folder of the game
+
+## A file is in quarantine
+
+The programs are new and not signed by a company, so an antivirus program can take them for malware. Microsoft Defender then moves a file to quarantine, for example `glide3x.dll` or `Setup.exe`, and the game starts without the remaster or not at all.
+
+1. **Check the file first.** With the [GitHub CLI](https://cli.github.com) and `Setup.exe` at hand: `gh attestation verify Setup.exe --repo Danpiel/tak-kingdoms-remaster`. If it isn't confirmed, restore nothing and download `Setup.exe` anew from the [release page](https://github.com/Danpiel/tak-kingdoms-remaster/releases/latest). Releases before 1.5.2 have no such record.
+2. **Exclude the folder of the game**, otherwise Defender takes the file again: **Windows Security** → **Virus & threat protection** → **Manage settings** → **Add or remove exclusions** → **Add an exclusion** → **Folder**. Choose only the folder of the game, not the whole drive and not the downloads: Defender doesn't watch what happens in an excluded folder.
+3. **Get the file back.** Start `Setup.exe` again: it puts back what is missing and keeps your settings. Or by hand: **Windows Security** → **Virus & threat protection** → **Protection history** → the entry with the file → **Actions** → **Restore**.
+
+If `Setup.exe` itself is in quarantine, restore it the same way. When Defender reports it again, choose **Allow on device** in the new entry. The history only goes back two weeks, after that download the file again.
+
+Other antivirus programs have a quarantine and exclusions too, look for them in their settings.
 
 ## The settings file
 
