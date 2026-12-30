@@ -1,7 +1,7 @@
 """installer/test.py <Setup.exe>: installing, updating and removing in new folders with small stand-ins for the files of the game. No game is needed, no textures are made.
 The real desktop is not touched (a folder stands in for it), and the choice of the renderer in the registry is put back."""
 import sys, os, json, subprocess, tempfile, atexit, winreg
-setup = os.path.abspath(sys.argv[1]); top = tempfile.mkdtemp(prefix='takr-test-'); failed = 0; desktop = os.path.join(top, 'desktop'); os.mkdir(desktop); link = os.path.join(desktop, 'TAK Remaster.lnk')
+setup = os.path.abspath(sys.argv[1]); top = os.path.realpath(tempfile.mkdtemp(prefix='takr-test-')); failed = 0; desktop = os.path.join(top, 'desktop'); os.mkdir(desktop); link = os.path.join(desktop, 'TAK Remaster.lnk')
 if 'TAKR_DESKTOP'.encode('utf-16le') not in open(setup, 'rb').read(): sys.exit('This Setup.exe is older than 1.4.2 and would change the shortcut on the real desktop.')
 def renderer(*value):
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r'Software\Cavedog Entertainment\Kingdoms\RendererOptions') as k:

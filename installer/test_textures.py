@@ -2,7 +2,7 @@
 import sys, os, json, random, shutil, subprocess, tempfile, threading, time, atexit, winreg
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.dont_write_bytecode = True; import textures
-here = os.path.dirname(os.path.abspath(__file__)); top = tempfile.mkdtemp(prefix='takr-test-'); failed = 0; random.seed(1)
+here = os.path.dirname(os.path.abspath(__file__)); top = os.path.realpath(tempfile.mkdtemp(prefix='takr-test-')); failed = 0; random.seed(1)
 GAME = {'Kingdoms.exe': b'game', 'KINGDOMS.icd': b'game', 'data.hpi': b'stand-in data', 'terrain.hpi': b'stand-in terrain'}
 def write(folder, files):
     for name, data in files.items():
