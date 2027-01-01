@@ -82,6 +82,8 @@ In the mode "Original graphics" the textures 4x, the unit detail and the smoothi
 
 ## Updating and removing
 
+**New versions:** when the launcher starts, it asks GitHub for the number of the latest version, and shows a button **Update** if there is a newer one. The button opens the list of changes. If you agree, the remaster fetches the new installer, checks the signature of its author and updates itself. Without a valid signature nothing is installed. Nothing is downloaded without your consent. The installer tells you about a newer version too. Without internet everything works as usual. `Updates=0` in `takremaster.ini` turns the check in the launcher off.
+
 **Update:** start the new `Setup.exe`. Settings and saved games stay, and textures that are there already are not downloaded again.
 
 **Remove:** start `Setup.exe` or `takremaster\Uninstall.exe` in the folder of the game and press **Remove**. Only what the remaster added goes away. The files of the game and your saved games stay.

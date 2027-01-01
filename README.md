@@ -15,6 +15,7 @@ Windows shows a warning? The file is not signed: press **More info**, then **Run
 You can check it yourself:
 
 * **GitHub builds `Setup.exe`**, not somebody's computer: from the code in this repository, [in public](../../actions/workflows/build.yml). Every release since 1.5.2 has a [signed build record](../../attestations). To compare your download with it: `gh attestation verify Setup.exe --repo Danpiel/tak-kingdoms-remaster`
+* **Updates are signed:** the remaster only updates itself to a version whose checksums are signed with the key of its author. That key lies on a hardware token, so nobody can slip in other files, not even with access to the page of the project
 * **Building it yourself gives the same programs:** `build.sh` makes `TAK Remaster.exe` and `glide3x.dll` byte for byte as they are in `Setup.exe`
 * **The textures it downloads are only data.** Each piece is compared with a [list in this repository](installer/set/set.txt)
 * **An antivirus program may still object:** the programs are new and not signed by a company, which some of them distrust, Microsoft Defender among them. The build record tells you whether your file is the one GitHub has built from this code. [How to get a file out of quarantine](docs/GUIDE.md#a-file-is-in-quarantine)

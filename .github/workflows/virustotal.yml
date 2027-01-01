@@ -1,8 +1,7 @@
 # Scans the files of the latest release with VirusTotal and writes the result into both READMEs.
-# Runs after every release, and by hand for a fresh result. Needs the secret VT_API_KEY.
+# tools/release.py starts it after every release. Runs by hand, too, for a fresh result. Needs the secret VT_API_KEY.
 name: VirusTotal
 on:
-  workflow_call:
   workflow_dispatch:
     inputs:
       build:
@@ -40,8 +39,15 @@ jobs:
       - name: Write the result into the READMEs
         run: |
           git diff --quiet && exit 0
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -am 'README: new report of VirusTotal'
-          git pull --rebase
-          git push
+          git stash -q
+          git pull -q --ff-only
+          git stash pop -q
+          # Only signed commits are accepted here. GitHub signs those that are made with its API, but not those of git push
+          python3 - <<'PY' | gh api graphql --input - --jq .data.createCommitOnBranch.commit.url
+          import base64, json, os, subprocess
+          out = lambda *a: subprocess.run(a, check=True, stdout=subprocess.PIPE, text=True).stdout.split()
+          files = [dict(path=p, contents=base64.b64encode(open(p, 'rb').read()).decode()) for p in out('git', 'diff', '--name-only')]
+          print(json.dumps(dict(query='mutation($i: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $i) { commit { url } } }', variables=dict(i=dict(
+              branch=dict(repositoryNameWithOwner=os.environ['GITHUB_REPOSITORY'], branchName='main'), message=dict(headline='README: new report of VirusTotal'),
+              fileChanges=dict(additions=files), expectedHeadOid=out('git', 'rev-parse', 'HEAD')[0])))))
+          PY

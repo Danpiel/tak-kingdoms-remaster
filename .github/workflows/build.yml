@@ -34,7 +34,12 @@ jobs:
           python-version: '3.12'
       - name: The tag fits the version
         if: github.ref_type == 'tag'
-        run: grep -F "AssemblyVersion(\"${GITHUB_REF_NAME#v}.0\")" installer/Installer.cs
+        run: |
+          grep -F "AssemblyVersion(\"${GITHUB_REF_NAME#v}.0\")" installer/Installer.cs
+          grep -F "FileVersion\", \"${GITHUB_REF_NAME#v}\"" src/launcher.rc
+          # The launcher shows these two paragraphs to everyone who has an older version
+          grep -F "New in ${GITHUB_REF_NAME#v}:" .github/release-notes.md
+          grep -F "Новое в ${GITHUB_REF_NAME#v}:" .github/release-notes.md
       - name: Renderer and launcher
         run: |
           pip install "$(grep '^ziglang==' requirements.txt)"
@@ -55,15 +60,26 @@ jobs:
         run: python installer/test.py dist/Setup.exe
       - name: 'Test: fetching the textures'
         run: python installer/test_textures.py dxvk
+      - name: Checksums, for the signature
+        run: |
+          version=$(sed -n 's/.*AssemblyVersion("\([0-9.]*\)\.0").*/\1/p' installer/Installer.cs)
+          cd dist
+          { echo "# $GITHUB_REPOSITORY v$version"; sha256sum Setup* | sed 's/ \*/  /'; } > ../SHA256SUMS
+          mv ../SHA256SUMS .
+          cat SHA256SUMS
       - name: Record of the build, for gh attestation verify
         if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: dist/Setup.exe
+          subject-path: |
+            dist/Setup.exe
+            dist/SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Setup
-          path: dist/Setup.exe
+          path: |
+            dist/Setup.exe
+            dist/SHA256SUMS
           if-no-files-found: error
 
   release:
@@ -110,17 +126,7 @@ jobs:
                   f.seek(int(start)); assert hashlib.sha256(f.read(int(size))).hexdigest() == sha, (name, offset)
           print(len(blocks), 'blocks as listed')
           PY
-      - name: Publish
+      # It stays a draft until Danpiel has signed SHA256SUMS: tools/release.py does that and publishes it. The update of the remaster insists on that signature
+      - name: Draft
         run: |
           gh release create "$TAG" --verify-tag --draft --title "TAK Remaster ${TAG#v}" --notes-file .github/release-notes.md files/*
-          gh release edit "$TAG" --draft=false --latest
-
-  virustotal:
-    if: ${{ !cancelled() && needs.release.result == 'success' }}
-    needs: release
-    permissions:
-      contents: write
-      actions: read
-      attestations: read
-    uses: ./.github/workflows/virustotal.yml
-    secrets: inherit

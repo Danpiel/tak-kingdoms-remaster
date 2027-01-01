@@ -4,7 +4,9 @@
 // Nothing of the game itself is changed: files are added beside it and listed in takremaster\installed.json before the first one is copied.
 // The textures come from the internet, or from files next to this program, in blocks that are written into takremaster\build. That can be interrupted and goes on when the installer is started again.
 //
-// Without a window: --install <game> [--no-textures] [--again] [--no-shortcuts], --remove <game>
+// The window also asks GitHub whether there is a newer release. --update <game> shows what is new and, if the player agrees, fetches the new Setup.exe and starts it: the launcher calls Uninstall.exe with it.
+//
+// Without a window: --install <game> [--no-textures] [--again] [--no-shortcuts], --remove <game>, --check-updates, --verify <file with its .sig beside it>
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -15,11 +17,13 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Net;
+using System.Numerics;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
@@ -30,7 +34,7 @@ using Microsoft.Win32;
 [assembly: AssemblyCompany("Danpiel")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 Danpiel, MIT License")]
 [assembly: AssemblyProduct("TAK Remaster")]
-[assembly: AssemblyVersion("1.5.2.0")]
+[assembly: AssemblyVersion("1.5.3.0")]
 
 /// <summary>Texts in two languages: Russian for everyone who has it anywhere in Windows, also as a keyboard only.</summary>
 static class L
@@ -163,7 +167,7 @@ class Record
 
 class Setup
 {
-	public const string Version = "1.5.2"; public const int TexturesVersion = 1;
+	public const string Version = "1.5.3"; public const int TexturesVersion = 1; public const string Launcher = "TAK Remaster.exe";
 	const string RendererKey = @"Software\Cavedog Entertainment\Kingdoms\RendererOptions";
 	public static readonly string[] Packs = { "terrain.idx", "terrain.det", "terrain.bin", "sprites.idx", "sprites.pic", "sprites.bin", "effects.idx", "effects.bin", "units.bin" };
 	// Belonged to earlier versions
@@ -471,6 +475,271 @@ class Setup
 	}
 }
 
+/// <summary>Asks GitHub which release is the latest. Nothing else is fetched or sent along.</summary>
+static class Updates
+{
+	public const string Repository = "Danpiel/tak-kingdoms-remaster";
+	public const string Page = "https://github.com/" + Repository + "/releases/latest", Agent = "TAK-Remaster-Setup";
+	static readonly string standIn = Environment.GetEnvironmentVariable("TAKR_UPDATES");	// For the tests
+	public static readonly string Site = standIn ?? "https://github.com/" + Repository, Api = standIn == null ? "https://api.github.com/repos/" + Repository : standIn + "/api", Raw = standIn == null ? "https://raw.githubusercontent.com/" + Repository : standIn + "/raw";
+
+	/// <summary>The version of this program, like 1.2.3.</summary>
+	public static Version Own { get { var v = Assembly.GetExecutingAssembly().GetName().Version; return new Version(v.Major, v.Minor, v.Build); } }
+
+	/// <summary>The latest release, or null when it can't be found out: without internet the installer works as always.</summary>
+	public static Version Latest()
+	{
+		try
+		{
+			ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;	// TLS 1.2
+			var request = (HttpWebRequest)WebRequest.Create(Site + "/releases/latest");
+			request.Method = "HEAD"; request.AllowAutoRedirect = false; request.UserAgent = Agent; request.Timeout = 10000;
+			// The address of the latest release leads to the one with its number: .../releases/tag/v1.2.3
+			using (var answer = request.GetResponse())
+			{
+				string to = answer.Headers["Location"] ?? ""; int i = to.LastIndexOf("/tag/v", StringComparison.Ordinal); Version latest;
+				return i >= 0 && Version.TryParse(to.Substring(i + 6), out latest) ? latest : null;
+			}
+		}
+		catch (Exception e) { if (e is WebException || e is IOException || e is InvalidOperationException || e is NotSupportedException || e is System.Security.SecurityException) return null; throw; }
+	}
+
+	public static int Tell(TextWriter output)
+	{
+		var latest = Latest();
+		output.WriteLine(latest == null ? L.T("Не удалось узнать, есть ли новая версия.", "Could not find out whether there is a new version.")
+			: latest > Own ? L.T("Вышла новая версия ", "There is a new version ") + latest + ": " + Page : Own + L.T(": новее версии нет.", ": there is no newer version."));
+		if (latest != null && latest > Own) try { output.WriteLine(Release.AllChanges(Release.Newer()).Replace("\r", "")); } catch (SetupException e) { output.WriteLine(e.Message); return 1; }
+		return latest == null ? 1 : 0;
+	}
+}
+
+/// <summary>Checks a detached OpenPGP signature (gpg --detach-sign) by the release key of Danpiel, which lies on a hardware token. Windows knows neither OpenPGP nor Ed25519, so both are here, as in RFC 4880 and RFC 8032.
+/// Everything here is public, so it need not run in constant time.</summary>
+static class Signature
+{
+	/// <summary>Fingerprint 09A3E978A69DEAF1DB6A0F223617EDC8425AEF1C. Whoever gets into the account on GitHub still can't sign with it.</summary>
+	static readonly byte[] key = Bytes("4fad72d0b84f251a92529ea8022171a8de0b99dc50445ab09b755e53a4c6fe80");
+
+	static readonly BigInteger p = BigInteger.Pow(2, 255) - 19, order = BigInteger.Pow(2, 252) + BigInteger.Parse("27742317777372353535851937790883648493"), d = Mod(-121665 * Inverse(121666)), root = BigInteger.ModPow(2, (p - 1) / 4, p);
+
+	public static bool IsGood(byte[] data, byte[] signature)
+	{
+		try
+		{
+			// One packet, a signature: version 4, of a file, EdDSA, SHA-256 or SHA-512
+			int i = 1, size; if (signature.Length < 12 || (signature[0] & 0x80) == 0) return false;
+			if ((signature[0] & 0x40) != 0) { if ((signature[0] & 63) != 2 || signature[1] >= 192) return false; size = signature[i++]; }
+			else { if ((signature[0] >> 2 & 15) != 2) return false; int width = signature[0] & 3; if (width > 1) return false; size = signature[i++]; if (width == 1) size = size << 8 | signature[i++]; }
+			if (signature.Length != i + size) return false;
+			var s = signature.Skip(i).ToArray(); if (s[0] != 4 || s[1] != 0 || s[2] != 22 || s[3] != 8 && s[3] != 10) return false;
+			int hashed = 6 + (s[4] << 8 | s[5]), at = hashed + 2 + (s[hashed] << 8 | s[hashed + 1]);
+			byte[] text = data.Concat(s.Take(hashed)).Concat(new byte[] { 4, 255, (byte)(hashed >> 24), (byte)(hashed >> 16), (byte)(hashed >> 8), (byte)hashed }).ToArray(), digest;
+			using (HashAlgorithm h = s[3] == 8 ? (HashAlgorithm)new SHA256Cng() : new SHA512Cng()) digest = h.ComputeHash(text);
+			at += 2; byte[] r = Number(s, ref at), t = Number(s, ref at); return at == s.Length && Verify(digest, r, t);
+		}
+		catch (IndexOutOfRangeException) { return false; }
+	}
+	// 32 bytes, written without the zeros in front
+	static byte[] Number(byte[] s, ref int at) { int n = ((s[at] << 8 | s[at + 1]) + 7) / 8; at += 2; if (n > 32) throw new IndexOutOfRangeException(); var r = new byte[32]; for (int i = 0; i < n; i++) r[32 - n + i] = s[at++]; return r; }
+
+	static bool Verify(byte[] message, byte[] r, byte[] s)
+	{
+		BigInteger factor = Little(s); var a = Decode(key); if (factor >= order || a == null) return false;
+		BigInteger h; using (var sha = new SHA512Cng()) h = Little(sha.ComputeHash(r.Concat(key).Concat(message).ToArray())) % order;
+		var b = Bytes(string.Concat(Enumerable.Repeat("66", 32))); b[0] = 0x58;
+		a[0] = Mod(-a[0]); a[3] = Mod(-a[3]);	// s * B - h * A has to be R
+		return Encode(Add(Times(Decode(b), factor), Times(a, h))).SequenceEqual(r);
+	}
+
+	// Points as x, y, z, t with x = X / z, y = Y / z, x * y = t / z
+	static BigInteger[] Add(BigInteger[] m, BigInteger[] n)
+	{
+		BigInteger a = (m[1] - m[0]) * (n[1] - n[0]) % p, b = (m[1] + m[0]) * (n[1] + n[0]) % p, c = 2 * m[3] * n[3] % p * d % p, e = 2 * m[2] * n[2] % p, f = b - a, g = e - c, h = e + c, i = b + a;
+		return new[] { Mod(f * g), Mod(h * i), Mod(g * h), Mod(f * i) };
+	}
+	static BigInteger[] Times(BigInteger[] point, BigInteger n) { var r = new BigInteger[] { 0, 1, 1, 0 }; for (; n > 0; n >>= 1) { if (!n.IsEven) r = Add(r, point); point = Add(point, point); } return r; }
+	static BigInteger[] Decode(byte[] b)
+	{
+		var c = (byte[])b.Clone(); int sign = c[31] >> 7; c[31] &= 127; BigInteger y = Little(c); if (y >= p) return null;
+		BigInteger square = Mod((y * y - 1) * Inverse(d * y * y + 1)), x = BigInteger.ModPow(square, (p + 3) / 8, p);
+		if (Mod(x * x - square) != 0) x = Mod(x * root); if (Mod(x * x - square) != 0 || x == 0) return null; if ((int)(x & 1) != sign) x = p - x;
+		return new[] { x, y, 1, Mod(x * y) };
+	}
+	static byte[] Encode(BigInteger[] n) { BigInteger z = Inverse(n[2]), x = Mod(n[0] * z), y = Mod(n[1] * z); var b = y.ToByteArray(); Array.Resize(ref b, 32); b[31] |= (byte)((int)(x & 1) << 7); return b; }
+	static BigInteger Mod(BigInteger n) { n %= p; return n < 0 ? n + p : n; }
+	static BigInteger Inverse(BigInteger n) { return BigInteger.ModPow(Mod(n), p - 2, p); }
+	static BigInteger Little(byte[] b) { return new BigInteger(b.Concat(new byte[1]).ToArray()); }
+	static byte[] Bytes(string hex) { return Enumerable.Range(0, hex.Length / 2).Select(i => Convert.ToByte(hex.Substring(2 * i, 2), 16)).ToArray(); }
+
+	/// <summary>--verify: whether this file.sig fits this file.</summary>
+	public static int Tell(string file, TextWriter output) { bool good = IsGood(File.ReadAllBytes(file), File.ReadAllBytes(file + ".sig")); output.WriteLine(good ? "good" : "BAD"); return good ? 0 : 1; }
+}
+
+/// <summary>What a newer release brings, from its page on GitHub, and its installer.</summary>
+class Release
+{
+	public Version Version; public string Changes;
+
+	/// <summary>All releases after the own one, the latest first. Throws a SetupException when GitHub can't be asked.</summary>
+	public static List<Release> Newer()
+	{
+		try
+		{
+			var all = (object[])new JavaScriptSerializer { MaxJsonLength = 1 << 24 }.DeserializeObject(Text(Updates.Api + "/releases?per_page=30"));
+			return all.Cast<Dictionary<string, object>>().Where(r => !(bool)r["draft"] && !(bool)r["prerelease"]).Select(r => new Release { Version = VersionOf((string)r["tag_name"]), Changes = ChangesOf((string)r["body"] ?? "") }).Where(r => r.Version != null && r.Version > Updates.Own).OrderByDescending(r => r.Version).ToList();
+		}
+		catch (Exception e) { if (e is WebException || e is IOException || e is ArgumentException || e is InvalidOperationException || e is InvalidCastException || e is KeyNotFoundException) throw new SetupException(L.T("Не удалось узнать у GitHub, что нового: ", "GitHub could not be asked what is new: ") + e.Message, e); throw; }
+	}
+	static Version VersionOf(string tag) { Version v; return tag.StartsWith("v") && Version.TryParse(tag.Substring(1), out v) ? v : null; }
+
+	static HttpWebRequest Ask(string address)
+	{
+		ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;	// TLS 1.2
+		var r = (HttpWebRequest)WebRequest.Create(address); r.UserAgent = Updates.Agent; r.Timeout = r.ReadWriteTimeout = 30000; return r;
+	}
+	static string Text(string address) { using (var a = Ask(address).GetResponse()) using (var s = new StreamReader(a.GetResponseStream(), Encoding.UTF8)) return s.ReadToEnd(); }
+
+	/// <summary>The notes have the English half, a line ---, and the Russian half. The changes are the first paragraph that begins with "New in" or "Новое в", or the list below it: see .github/release-notes.md.</summary>
+	static string ChangesOf(string body)
+	{
+		var halves = Regex.Split(body.Replace("\r", ""), "\n---+\n"); var lines = halves[L.T("1", "0") == "1" && halves.Length > 1 ? 1 : 0].Split('\n'); var result = new List<string>();
+		int i = Array.FindIndex(lines, l => Regex.IsMatch(l, @"^(\*\*)?(New in|Новое в) ")); if (i < 0) return "";
+		string first = Regex.Replace(lines[i], @"^(\*\*)?(New in|Новое в) [^:]*:(\*\*)?\s*", ""); if (first != "") result.Add(first);
+		while (++i < lines.Length) if (lines[i].StartsWith("* ")) result.Add(lines[i].Substring(2)); else if (lines[i].Trim() != "") break;
+		return string.Join("\r\n", result.Select(l => "•  " + Regex.Replace(l, @"\[([^\]]*)\]\([^)]*\)", "$1").Replace("**", "").Replace("`", "")));
+	}
+	public static string AllChanges(List<Release> releases) { return string.Join("\r\n\r\n", releases.Select(r => L.T("Версия ", "Version ") + r.Version + (r.Changes == "" ? "" : "\r\n" + r.Changes))); }
+
+	/// <summary>The checksums of the release, signed by Danpiel: see tools/release.py. The first line names the project and the version, so that the files of another release don't pass for this one.</summary>
+	Dictionary<string, string> SignedHashes()
+	{
+		byte[] sums = null, signature = null;
+		try { string at = Updates.Site + "/releases/download/v" + Version + "/SHA256SUMS"; sums = Bytes(at); signature = Bytes(at + ".sig"); }
+		catch (WebException e) { var answer = e.Response as HttpWebResponse; if (answer == null || answer.StatusCode != HttpStatusCode.NotFound) throw; }
+		var lines = signature != null && Signature.IsGood(sums, signature) ? Encoding.UTF8.GetString(sums).Split('\n') : new string[1];
+		if (lines[0] != "# " + Updates.Repository + " v" + Version) throw new SetupException(L.T("У этого релиза нет верной подписи автора, поэтому он не будет установлен. Ничего не изменено.", "This release has no valid signature of its author, so it will not be installed. Nothing was changed."));
+		return lines.Skip(1).Where(l => l.Length > 66).ToDictionary(l => l.Substring(66), l => l.Substring(0, 64));
+	}
+	static byte[] Bytes(string address) { using (var a = Ask(address).GetResponse()) using (var s = a.GetResponseStream()) using (var m = new MemoryStream()) { s.CopyTo(m); return m.ToArray(); } }
+
+	/// <summary>Fetches the installer into the temporary folder. It is only kept if it has the SHA-256 that Danpiel has signed.</summary>
+	public string Download(string name, Action<long, long> report, Func<bool> isCancelled)
+	{
+		string hash, folder = Path.Combine(Path.GetTempPath(), "TAK-Remaster-update"), file = Path.Combine(folder, "Setup.exe"), part = file + ".part";
+		try
+		{
+			if (!SignedHashes().TryGetValue(name, out hash)) throw new SetupException(L.T("В релизе нет установщика.", "The release has no installer."));
+			if (Directory.Exists(folder)) Directory.Delete(folder, true);	// From the last update
+			Directory.CreateDirectory(folder);
+			using (var answer = Ask(Updates.Site + "/releases/download/v" + Version + "/" + name).GetResponse()) using (var from = answer.GetResponseStream()) using (var to = File.Create(part)) using (var sha = new SHA256Cng())
+			{
+				var block = new byte[1 << 18]; long done = 0; int n;
+				while ((n = from.Read(block, 0, block.Length)) > 0) { if (isCancelled()) throw new OperationCanceledException(); to.Write(block, 0, n); sha.TransformBlock(block, 0, n, null, 0); report(done += n, answer.ContentLength); }
+				sha.TransformFinalBlock(block, 0, 0);
+				if (string.Concat(sha.Hash.Select(b => b.ToString("x2"))) != hash) throw new SetupException(L.T("Установщик скачался с ошибкой, попробуйте ещё раз.", "The installer was not downloaded correctly, try again."));
+			}
+			File.Move(part, file); return file;
+		}
+		catch (Exception e)
+		{
+			try { File.Delete(part); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+			if (e is WebException || e is IOException || e is UnauthorizedAccessException) throw new SetupException(L.T("Не удалось скачать установщик: ", "The installer could not be downloaded: ") + e.Message, e); throw;
+		}
+	}
+}
+
+/// <summary>Shows what is new. Only when the player agrees, the new installer is fetched and started.</summary>
+class UpdateWindow : Form
+{
+	readonly string folder; readonly Func<Release, string> package; readonly bool isInstalled;
+	readonly Label title = new Label(), progress = new Label(); readonly RichTextBox changes = new RichTextBox(); readonly ProgressBar bar = new ProgressBar(); readonly Button update = new Button(), close = new Button(); readonly LinkLabel page = new LinkLabel();
+	List<Release> releases; bool isBusy; volatile bool isCancelled; const int Wide = 560;
+
+	/// <summary>isInstalled: the remaster in the folder is to be updated at once. Otherwise the new installer only opens.</summary>
+	public UpdateWindow(string folder, bool isInstalled, Func<Release, string> package)
+	{
+		this.folder = folder; this.isInstalled = isInstalled; this.package = package;
+		Text = "TAK Remaster"; Font = new Font("Segoe UI", 10); AutoScaleDimensions = new SizeF(96, 96); AutoScaleMode = AutoScaleMode.Dpi;
+		FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false; StartPosition = FormStartPosition.CenterScreen; AutoSize = true; AutoSizeMode = AutoSizeMode.GrowAndShrink; Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+		var panel = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Padding = new Padding(16) }; Controls.Add(panel);
+		title.AutoSize = true; title.MaximumSize = new Size(Wide, 0); title.Font = new Font(Font.FontFamily, 13, FontStyle.Bold); title.Margin = new Padding(3, 0, 3, 8); title.Text = L.T("Узнаю, что нового…", "Finding out what is new…"); panel.Controls.Add(title);
+		changes.ReadOnly = true; changes.DetectUrls = false; changes.BorderStyle = BorderStyle.FixedSingle; changes.Size = new Size(Wide, 220); changes.BackColor = SystemColors.Window; changes.TabStop = false; panel.Controls.Add(changes);
+		page.Text = L.T("Страница релиза", "Page of the release"); page.AutoSize = true; page.Margin = new Padding(3, 6, 3, 0); panel.Controls.Add(page);
+		bar.Width = Wide; bar.Height = 18; bar.Maximum = 1000; bar.Margin = new Padding(3, 10, 3, 0); panel.Controls.Add(bar);
+		progress.AutoSize = true; progress.MinimumSize = progress.MaximumSize = new Size(Wide, 0); progress.Text = L.T("Настройки и сохранения останутся.", "Settings and saved games stay."); panel.Controls.Add(progress);
+		var buttons = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 8, 0, 0) }; foreach (var b in new[] { update, close }) { b.AutoSize = true; b.Padding = new Padding(8, 2, 8, 2); buttons.Controls.Add(b); } panel.Controls.Add(buttons);
+		update.Text = L.T("Обновить", "Update"); update.Enabled = false; close.Text = L.T("Не сейчас", "Not now"); AcceptButton = update; CancelButton = close;
+		page.LinkClicked += delegate { try { Process.Start(new ProcessStartInfo(Updates.Page) { UseShellExecute = true }); } catch (Win32Exception e) { progress.Text = Updates.Page + "\n" + e.Message; } };
+		update.Click += delegate { Update(releases[0]); };
+		close.Click += delegate { Close(); };
+	}
+
+	protected override void OnShown(EventArgs e)
+	{
+		base.OnShown(e);
+		Beside(() =>
+		{
+			var found = Release.Newer(); string text = Release.AllChanges(found);
+			return () =>
+			{
+				releases = found; update.Enabled = found.Count > 0; changes.Text = text;
+				title.Text = found.Count > 0 ? L.T("Вышла версия ", "Version ") + found[0].Version + L.T("", " is out") : L.T("Новее версии нет", "There is no newer version"); if (found.Count > 0) update.Select(); else { progress.Text = ""; close.Text = L.T("Закрыть", "Close"); }
+			};
+		}, L.T("Не получилось", "That did not work"));
+	}
+
+	void Update(Release release)
+	{
+		isBusy = true; isCancelled = false; update.Enabled = false; close.Text = L.T("Отмена", "Cancel"); progress.Text = L.T("Скачиваю…", "Downloading…"); int last = -1;
+		Beside(() =>
+		{
+			string setup = release.Download(package(release), (done, all) => { int p = all > 0 ? (int)(done * 1000 / all) : 0; if (p == last) return; last = p; BeginInvoke(new Action(() => { bar.Value = Math.Min(1000, p); progress.Text = L.T("Скачиваю: ", "Downloading: ") + Setup.SizeText(done) + L.T(" из ", " of ") + Setup.SizeText(all); })); }, () => isCancelled);
+			if (isInstalled) CloseLauncher();
+			return () =>
+			{
+				isBusy = false; string arguments = folder == "" ? "" : (isInstalled ? "--update" : "--folder") + " \"" + folder.TrimEnd('\\') + "\"";
+				try { Process.Start(new ProcessStartInfo(setup, arguments) { UseShellExecute = false }); } catch (Win32Exception e) { Failed(e.Message); return; }
+				DialogResult = DialogResult.OK; Close();
+			};
+		}, null);
+	}
+
+	delegate bool WindowFound(IntPtr window, IntPtr more);
+	[DllImport("user32.dll")] static extern bool EnumWindows(WindowFound found, IntPtr more);
+	[DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr window, out int process);
+	[DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+	[DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, int message, IntPtr a, IntPtr b);
+
+	// Its file is replaced
+	void CloseLauncher()
+	{
+		foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(Setup.Launcher))) using (p)
+			try { if (p.MainModule.FileName.Equals(Path.Combine(folder, Setup.Launcher), StringComparison.OrdinalIgnoreCase)) { int id = p.Id; EnumWindows((w, l) => { int owner; GetWindowThreadProcessId(w, out owner); if (owner == id && IsWindowVisible(w)) PostMessage(w, 0x10, IntPtr.Zero, IntPtr.Zero); return true; }, IntPtr.Zero); p.WaitForExit(5000); } } catch (Win32Exception) { } catch (InvalidOperationException) { }
+	}
+
+	void Failed(string text) { isBusy = false; bar.Value = 0; progress.Text = text; close.Text = L.T("Закрыть", "Close"); update.Enabled = releases != null && releases.Count > 0; }
+
+	/// <summary>Runs the work beside the window, then what it returns in the window.</summary>
+	void Beside(Func<Action> work, string titleOfFailure)
+	{
+		ThreadPool.QueueUserWorkItem(delegate
+		{
+			Action after;
+			try { after = work(); }
+			catch (SetupException e) { after = () => { Failed(e.Message); if (titleOfFailure != null) title.Text = titleOfFailure; }; }
+			catch (OperationCanceledException) { after = () => { isBusy = false; Close(); }; }
+			try { BeginInvoke(after); } catch (InvalidOperationException) { }	// Closed meanwhile
+		});
+	}
+
+	protected override void OnFormClosing(FormClosingEventArgs e)
+	{
+		if (isBusy) { e.Cancel = isCancelled = true; close.Enabled = false; }
+		base.OnFormClosing(e);
+	}
+}
+
 class SetupWindow : Form
 {
 	readonly Payload payload; readonly Setup setup = new Setup();
@@ -480,6 +749,7 @@ class SetupWindow : Form
 	readonly CheckBox textures = new CheckBox(), shortcuts = new CheckBox();
 	readonly ProgressBar bar = new ProgressBar();
 	readonly FlowLayoutPanel panel = new FlowLayoutPanel();
+	readonly LinkLabel newer = new LinkLabel { Visible = false };
 	bool isBusy, isValid, closeWhenDone, isCancelling; string checkedFolder; bool isKnown = true;
 	const int Wide = 560;
 
@@ -493,6 +763,7 @@ class SetupWindow : Form
 		Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
 		panel.FlowDirection = FlowDirection.TopDown; panel.WrapContents = false; panel.AutoSize = true; panel.Padding = new Padding(16); Controls.Add(panel);
 
+		AddText(newer, 3); newer.LinkClicked += delegate { bool isStarted; using (var w = new UpdateWindow(isValid ? Folder : "", false, r => "Setup.exe")) isStarted = w.ShowDialog(this) == DialogResult.OK; if (isStarted) Close(); };
 		AddLabel(L.T("Папка игры Total Annihilation: Kingdoms", "Folder of Total Annihilation: Kingdoms"));
 		var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
 		game.Width = Wide - 100; browse.Text = L.T("Обзор…", "Browse…"); browse.AutoSize = true; row.Controls.Add(game); row.Controls.Add(browse); panel.Controls.Add(row);
@@ -527,6 +798,12 @@ class SetupWindow : Form
 	void AddChoice(ButtonBase choice, string text) { choice.Text = text; choice.AutoSize = true; panel.Controls.Add(choice); }
 	// Windows puts a button that is shown later in front of the others
 	void ShowButtons(bool isDone) { install.Visible = payload != null && !isDone; play.Visible = isDone; foreach (var b in new[] { close, remove, play, install }) b.Parent.Controls.SetChildIndex(b, 0); }
+	void ShowNewer(Version latest)
+	{
+		if (latest == null || latest <= Updates.Own) return;
+		string link = L.T("Что нового и обновление", "What is new, and the update"), text = L.T("Вышла новая версия ", "There is a new version ") + latest + L.T(", это установщик версии ", ", this installer has ") + Updates.Own + ". ";
+		newer.Text = text + link; newer.LinkArea = new LinkArea(text.Length, link.Length); newer.Visible = true;
+	}
 	string Folder { get { return game.Text.Trim().TrimEnd('\\'); } }
 
 	void FolderChanged()
@@ -569,7 +846,7 @@ class SetupWindow : Form
 	}
 	void Restart(string folder)
 	{
-		try { Process.Start(new ProcessStartInfo(Application.ExecutablePath, "--folder \"" + folder + "\"") { Verb = "runas", UseShellExecute = true }); Close(); }
+		try { Process.Start(new ProcessStartInfo(Application.ExecutablePath, (IsUpdate ? "--update" : "--folder") + " \"" + folder + "\"") { Verb = "runas", UseShellExecute = true }); Close(); }
 		catch (Win32Exception) { progress.Text = L.T("Без прав администратора в эту папку не записать.", "This folder can't be written without administrator rights."); }
 	}
 
@@ -598,7 +875,7 @@ class SetupWindow : Form
 	}
 	void SetBusy(bool busy)
 	{
-		isBusy = busy; game.Enabled = browse.Enabled = shortcuts.Enabled = install.Enabled = remove.Enabled = play.Enabled = !busy; textures.Enabled = !busy && !hasReady;
+		isBusy = busy; game.Enabled = browse.Enabled = shortcuts.Enabled = install.Enabled = remove.Enabled = play.Enabled = newer.Enabled = !busy; textures.Enabled = !busy && !hasReady;
 		close.Text = busy ? L.T("Остановить", "Stop") : L.T("Закрыть", "Close"); close.Enabled = true;
 	}
 	protected override void OnFormClosing(FormClosingEventArgs e)
@@ -609,9 +886,22 @@ class SetupWindow : Form
 	/// <summary>For the guide and for checks: a picture of the window that never comes to the front.</summary>
 	protected override bool ShowWithoutActivation { get { return Picture != null; } }
 	public string Picture;
+	/// <summary>Started by an update that the player has agreed to: everything stays as chosen before, and it begins at once. Only textures that have to be downloaded wait for a click.</summary>
+	public bool IsUpdate;
 	protected override void OnShown(EventArgs e)
 	{
-		base.OnShown(e); if (Picture == null) return;
+		base.OnShown(e);
+		if (Picture == null)
+		{
+			// Only an installer can be out of date, not the program that removes
+			if (payload != null) ThreadPool.QueueUserWorkItem(delegate { var latest = Updates.Latest(); try { BeginInvoke(new Action(() => ShowNewer(latest))); } catch (InvalidOperationException) { } });	// Closed meanwhile
+			if (IsUpdate && isValid && payload != null)
+			{
+				var record = Record.Load(Folder); shortcuts.Checked = false; textures.Checked = hasReady || record != null && record.Textures > 0 || Setup.IsUnfinished(Folder);
+				if (record != null && !Chosen().Textures) StartInstall();
+			}
+			return;
+		}
 		using (var b = new Bitmap(Width, Height)) { DrawToBitmap(b, new Rectangle(0, 0, Width, Height)); b.Save(Picture, System.Drawing.Imaging.ImageFormat.Png); }
 		Close();
 	}
@@ -626,10 +916,14 @@ static class Program
 		try { payload = Payload.Find(); } catch (InvalidDataException) { problem = L.T("Установщик повреждён или скачан не полностью.", "The installer is damaged or was not downloaded completely."); } catch (IOException e) { problem = e.Message; }
 		using (payload)
 		{
-			if (args.Length > 1 && args[0] == "--remove" && own.StartsWith(Path.GetFullPath(args[1]).TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)) { StartCopy(own, "--remove", args[1]); return 0; }
+			if (args.Length > 1 && args[0] == "--remove" && IsInside(own, args[1])) { StartCopy(own, "--remove", args[1]); return 0; }
 			if (args.Length > 1 && (args[0] == "--install" || args[0] == "--remove")) return RunQuietly(payload, args);
+			if (args.Length == 2 && args[0] == "--verify") return Signature.Tell(args[1], Output());
+			if (args.Length == 1 && args[0] == "--check-updates") return Updates.Tell(Output());
+			if (args.Length > 1 && args[0] == "--update" && payload == null && IsInside(own, args[1])) { StartCopy(own, "--update", args[1]); return 0; }
 			Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
-			string folder = args.Length >= 2 && args[0] == "--folder" ? args[1] : null;
+			bool isUpdate = args.Length > 1 && args[0] == "--update"; string folder = args.Length >= 2 && (args[0] == "--folder" || isUpdate) ? args[1] : null;
+			if (isUpdate && payload == null) { Application.Run(new UpdateWindow(folder, true, r => "Setup.exe")); return 0; }
 			if (payload == null && folder == null)
 			{
 				folder = Path.GetDirectoryName(Path.GetDirectoryName(own)) ?? "";
@@ -637,23 +931,28 @@ static class Program
 				if (problem != null) { MessageBox.Show(problem, "TAK Remaster"); return 1; }
 				StartCopy(own, "--folder", folder); return 0;
 			}
-			var window = new SetupWindow(payload, folder ?? Setup.FindGame());
+			var window = new SetupWindow(payload, folder ?? Setup.FindGame()) { IsUpdate = isUpdate };
 			if (args.Length == 4 && args[2] == "--picture") { window.Picture = args[3]; window.StartPosition = FormStartPosition.Manual; window.Location = new Point(-32000, -32000); window.ShowInTaskbar = false; }
 			Application.Run(window); return 0;
 		}
 	}
 
+	static bool IsInside(string file, string folder) { return file.StartsWith(Path.GetFullPath(folder).TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase); }
+
 	// Started in the game folder: go on from a copy, so that this file can be deleted too
 	static void StartCopy(string own, string what, string folder)
 	{
-		string copy = Path.Combine(Path.GetTempPath(), "TAKRemasterUninstall.exe"); File.Copy(own, copy, true);
+		string copy = Path.Combine(Path.GetTempPath(), what == "--update" ? "TAKRemasterUpdate.exe" : "TAKRemasterUninstall.exe");
+		try { File.Copy(own, copy, true); } catch (IOException) { if (what == "--update") return; throw; }	// The window for the update is open already
 		Process.Start(new ProcessStartInfo(copy, what + " \"" + folder.TrimEnd('\\') + "\"") { UseShellExecute = false });
 	}
+
+	static StreamWriter Output() { return new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" }; }
 
 	static int RunQuietly(Payload payload, string[] args)
 	{
 		var setup = new Setup(); string last = null; int percent = -1;
-		var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
+		var output = Output();
 		setup.Report = (text, part) => { int p = (int)(part * 20) * 5; if (text.Split(',')[0] == last && p == percent) return; last = text.Split(',')[0]; percent = p; output.WriteLine("{0,3}% {1}", p, text); };
 		try
 		{

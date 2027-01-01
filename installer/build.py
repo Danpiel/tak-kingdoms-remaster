@@ -13,7 +13,7 @@ part = out + '/payload.zip'; net = os.environ['SystemRoot'] + r'\Microsoft.NET\F
 open(cs, 'w', encoding='utf-8', newline='\n').write(open(here + '/Installer.cs', encoding='utf-8').read().replace('@KNOWN@', ', '.join('{ "%s", "%s" }' % k for k in KNOWN.items())))
 def program(exe, *more):
     r = subprocess.run([net + r'\csc.exe', '/nologo', '/target:winexe', '/optimize', '/warnaserror', '/utf8output', '/codepage:65001', '/win32manifest:' + here + r'\app.manifest', '/win32icon:' + root + r'\src\takremaster.ico', '/out:' + os.path.normpath(exe), *more,
-        *('/r:' + x for x in ('System.dll', 'System.Core.dll', 'System.Drawing.dll', 'System.Windows.Forms.dll', 'System.IO.Compression.dll', 'System.Web.Extensions.dll')), os.path.normpath(cs)], capture_output=True)
+        *('/r:' + x for x in ('System.dll', 'System.Core.dll', 'System.Drawing.dll', 'System.Windows.Forms.dll', 'System.IO.Compression.dll', 'System.Web.Extensions.dll', 'System.Numerics.dll')), os.path.normpath(cs)], capture_output=True)
     sys.stdout.write(r.stdout.decode('utf-8', 'replace').replace('\r', '')); assert r.returncode == 0
 program(out + '/Uninstall.exe'); files.append(('core', 'takremaster/Uninstall.exe', out + '/Uninstall.exe'))      # the same program without the files
 rows = []

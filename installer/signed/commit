@@ -1,0 +1,10 @@
+tree fd27ac066eebf8784eb8c1336608ff3bad5e25a5
+parent 59b6adf1ebd13a647f973af25e8cbd7cadddb9a6
+author Yuri Egorov <danpiel@gmail.com> 1798639024 +0200
+committer Yuri Egorov <danpiel@gmail.com> 1798639024 +0200
+
+Build: release the file of an earlier build as it is
+
+A file that Microsoft has looked at keeps its checksum this way.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>

@@ -10,6 +10,7 @@
 using std::min; using std::max;
 #include <gdiplus.h>
 #include <tlhelp32.h>
+#include <winhttp.h>
 #include <stdio.h>
 #include <math.h>
 #include <string>
@@ -131,7 +132,7 @@ static W viewInfo() {      // the same arithmetic as in glide3x.dll
 }
 
 // ---------------------------------------------------------------- what is on the screen
-enum { H_NONE, H_DOOR, H_PLAY = 4, H_EXIT, H_SET, H_TAB, H_OK = 9, H_CANCEL, H_DEF, H_ROW = 20, H_LESS = 40, H_MORE = 60 };
+enum { H_NONE, H_DOOR, H_PLAY = 4, H_EXIT, H_SET, H_TAB, H_OK = 9, H_CANCEL, H_DEF, H_UPDATE, H_ROW = 20, H_LESS = 40, H_MORE = 60 };
 static const char *const MODES[3] = { "original", "classic", "remaster" };
 static const wchar_t *name(int i) { return i == 0 ? T(L"Исходная игра", L"Original game") : i == 1 ? T(L"Оригинальные текстуры", L"Original graphics") : T(L"Ремастер", L"Remaster"); }
 static const wchar_t *about(int i) {
@@ -145,11 +146,13 @@ static const float RX = 95, RY = 121, RW = 297, RH = 21;         // its rows
 static const float VX = 250, VW = 142;                           // the value with its arrows
 static bool g_settings; static int g_mode = 2, g_hot, g_down; static float g_fade[3], g_lit; static W g_note;
 static HWND g_wnd; static bool g_quit;
+static W g_newer; static const float UPD[4] = { 420, 24, 164, 28 };      // a newer version and its button
 static bool in(float x, float y, float a, float b, float w, float h) { return x >= a && y >= b && x < a + w && y < b + h; }
 static bool dead(int row) { return g_mode == 1 && row >= 5 && row <= 10; }      // has no meaning with the original pictures
 static int hit(float x, float y) {
     if (!g_settings) {
         for (int i = 0; i < 3; i++) if (in(x, y, DOOR[i][0], DOOR[i][1], DOOR[i][2], DOOR[i][3]) || in(x, y, DOOR[i][0] + DOOR[i][2] / 2 - PLATE_W / 2, PLATE_Y, PLATE_W, PLATE_H)) return H_DOOR + i;
+        if (!g_newer.empty() && in(x, y, UPD[0], UPD[1], UPD[2], UPD[3])) return H_UPDATE;
         return in(x, y, 172, 438, 298, 34) ? H_PLAY : in(x, y, 68, 407, 49, 62) ? H_EXIT : in(x, y, 524, 406, 67, 64) ? H_SET : H_NONE;
     }
     x -= WX; y -= WY; if (in(x, y, 28, 41, 216, 66)) return H_TAB; if (in(x, y, 254, 41, 204, 66)) return H_TAB + 1;
@@ -167,6 +170,8 @@ static void draw(Graphics &g) {
     }
     for (int i = 0; i < 3; i++) { float x = DOOR[i][0] + DOOR[i][2] / 2 - PLATE_W / 2; bool on = i == g_mode, hot = g_hot == H_DOOR + i && !g_settings; pic(g, I_PLATE + (on ? 1 : hot ? 2 : 0), x, PLATE_Y, PLATE_W, PLATE_H);
         SolidBrush k(Color(on ? 165 : hot ? 80 : 125, 0, 0, 0)); g.FillRectangle(&k, (x + 13) * g_s, (PLATE_Y + 2.5f) * g_s, (PLATE_W - 26) * g_s, (PLATE_H - 5) * g_s); text(g, name(i), x + 16, PLATE_Y, PLATE_W - 32, PLATE_H, 11.5f, on ? C_GOLD : C_LIGHT); }
+    if (!g_newer.empty()) { bool hot = g_hot == H_UPDATE; pic(g, I_PLATE + (hot ? 2 : 1), UPD[0], UPD[1], UPD[2], UPD[3]); SolidBrush k(Color(hot ? 110 : 165, 0, 0, 0)); g.FillRectangle(&k, (UPD[0] + 13) * g_s, (UPD[1] + 2.5f) * g_s, (UPD[2] - 26) * g_s, (UPD[3] - 5) * g_s);
+        text(g, T(L"Обновить до ", L"Update to ") + g_newer, UPD[0] + 16, UPD[1], UPD[2] - 32, UPD[3], 11.5f, hot ? C_GLOW : C_GOLD); }
     int shown = g_hot >= H_DOOR && g_hot < H_DOOR + 3 && !g_settings ? g_hot - H_DOOR : g_mode;
     text(g, g_note.empty() ? about(shown) : g_note, 124, 406, 394, 16, 10.5f, g_note.empty() ? C_LIGHT : C_RED);
     text(g, T(L"И Г Р А Т Ь", L"P L A Y"), 172, 438, 298, 34, 19 + g_lit, g_lit > .5f ? C_GLOW : C_GOLD);
@@ -216,11 +221,33 @@ static void play() {
     STARTUPINFOW s = { sizeof s }; PROCESS_INFORMATION p = {}; W c = L"\"" + exe + L"\""; if (!CreateProcessW(exe.c_str(), &c[0], 0, 0, FALSE, 0, 0, g_dir.c_str(), &s, &p)) { wchar_t m[90]; swprintf(m, 90, T(L"Игра не запустилась, ошибка %lu", L"The game did not start, error %lu"), GetLastError()); g_note = m; return; }
     AllowSetForegroundWindow(p.dwProcessId); CloseHandle(p.hThread); CloseHandle(p.hProcess); g_quit = true;
 }
+// ---------------------------------------------------------------- new versions: GitHub is only asked for the number of the latest release. takremaster\Uninstall.exe shows what is new and does the update
+static const wchar_t *const SITE = L"https://github.com/Danpiel/tak-kingdoms-remaster";
+static ULONGLONG numberOf(const W &v) { unsigned a = 0, b = 0, c = 0; wchar_t rest; return swscanf(v.c_str(), L"%u.%u.%u%c", &a, &b, &c, &rest) == 3 ? (ULONGLONG)a << 48 | (ULONGLONG)b << 32 | (ULONGLONG)c << 16 : 0; }
+static ULONGLONG ownNumber() {      // from the resource with the version
+    HRSRC r = FindResourceW(0, MAKEINTRESOURCEW(1), RT_VERSION); const BYTE *p = r ? (const BYTE *)LockResource(LoadResource(0, r)) : 0; for (DWORD i = 0, n = r ? SizeofResource(0, r) : 0; p && i + sizeof(VS_FIXEDFILEINFO) <= n; i += 4) { auto f = (const VS_FIXEDFILEINFO *)(p + i); if (f->dwSignature == 0xFEEF04BD) return (ULONGLONG)f->dwFileVersionMS << 32 | (f->dwFileVersionLS & 0xFFFF0000); } return ~0ull;
+}
+static W newerVersion() {      // empty without one, and without internet too
+    wchar_t other[300], host[200] = L"", path[300] = L"", to[600] = L""; DWORD n = GetEnvironmentVariableW(L"TAKR_UPDATES", other, 300); W u = W(n > 0 && n < 300 ? other : SITE) + L"/releases/latest";
+    URL_COMPONENTS c = { sizeof c }; c.lpszHostName = host; c.dwHostNameLength = 200; c.lpszUrlPath = path; c.dwUrlPathLength = 300; if (!WinHttpCrackUrl(u.c_str(), 0, 0, &c)) return L"";
+    HINTERNET s = WinHttpOpen(L"TAK-Remaster", 4, 0, 0, 0), l = 0, q = 0; if (!s) s = WinHttpOpen(L"TAK-Remaster", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, 0, 0, 0); if (!s) return L"";      // 4: the proxy of Windows, since 8.1
+    DWORD tls = 0x800, stay = WINHTTP_DISABLE_REDIRECTS, size = sizeof to; WinHttpSetOption(s, WINHTTP_OPTION_SECURE_PROTOCOLS, &tls, 4); WinHttpSetTimeouts(s, 10000, 10000, 10000, 10000); W v;
+    if ((l = WinHttpConnect(s, host, c.nPort, 0)) && (q = WinHttpOpenRequest(l, L"HEAD", path, 0, 0, 0, c.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0)) && WinHttpSetOption(q, WINHTTP_OPTION_DISABLE_FEATURE, &stay, 4) && WinHttpSendRequest(q, 0, 0, 0, 0, 0, 0) && WinHttpReceiveResponse(q, 0) && WinHttpQueryHeaders(q, WINHTTP_QUERY_LOCATION, 0, to, &size, 0)) {
+        W t = to; size_t a = t.rfind(L"/tag/v"); if (a != W::npos) v = t.substr(a + 6); }      // the address leads to the release with its number: .../releases/tag/v1.2.3
+    if (q) WinHttpCloseHandle(q); if (l) WinHttpCloseHandle(l); WinHttpCloseHandle(s); return numberOf(v) > ownNumber() ? v : L"";
+}
+static bool wantsUpdates() { return !same(iniGet("Launcher", "Updates", "1"), "0"); }
+static DWORD WINAPI lookForUpdate(void *w) { W v = newerVersion(); if (!v.empty()) PostMessageW((HWND)w, WM_APP, 0, (LPARAM)new W(v)); return 0; }
+static void startUpdate() {
+    g_note.clear(); W dir = g_dir.substr(0, g_dir.size() - 1), exe = g_dir + L"takremaster\\Uninstall.exe", c = L"\"" + exe + L"\" --update \"" + dir + L"\""; STARTUPINFOW s = { sizeof s }; PROCESS_INFORMATION p = {};
+    if (CreateProcessW(exe.c_str(), &c[0], 0, 0, FALSE, 0, 0, dir.c_str(), &s, &p)) { AllowSetForegroundWindow(ASFW_ANY); CloseHandle(p.hThread); CloseHandle(p.hProcess); return; }
+    if ((INT_PTR)ShellExecuteW(0, L"open", (W(SITE) + L"/releases/latest").c_str(), 0, 0, SW_SHOWNORMAL) <= 32) g_note = T(L"Не удалось открыть обновление", L"The update could not be opened");
+}
 static void change(int r, int by) { Row &q = g_rows[r]; int n = (int)q.vals.size(); q.sel = q.onoff ? (q.sel + 1) % n : max(0, min(n - 1, q.sel + by)); g_note.clear(); }
 static void openSettings() { g_note.clear(); loadRows(); g_settings = true; g_hot = 0; }
 static void closeSettings(bool save) { std::string old = g_ini; if (save) { storeRows(); if (!saveIni()) { g_ini = old; return; } } g_note.clear(); g_settings = false; g_hot = 0; }
 static void press(int h) {
-    if (h >= H_DOOR && h < H_DOOR + 3) choose(h - H_DOOR); else if (h == H_PLAY) play(); else if (h == H_EXIT) g_quit = true; else if (h == H_SET) openSettings();
+    if (h >= H_DOOR && h < H_DOOR + 3) choose(h - H_DOOR); else if (h == H_PLAY) play(); else if (h == H_UPDATE) startUpdate(); else if (h == H_EXIT) g_quit = true; else if (h == H_SET) openSettings();
     else if (h == H_TAB || h == H_TAB + 1) g_tab = h - H_TAB; else if (h == H_OK || h == H_CANCEL) closeSettings(h == H_OK); else if (h == H_DEF) { loadRows(true); g_note.clear(); }
     else if (h >= H_MORE) change(h - H_MORE, 1); else if (h >= H_LESS) change(h - H_LESS, -1); else if (h >= H_ROW && g_rows[h - H_ROW].onoff) change(h - H_ROW, 1);
 }
@@ -250,6 +277,7 @@ static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM l) {
     case WM_KEYDOWN: key((int)a); refresh(); return 0;
     case WM_SETCURSOR: if (LOWORD(l) == HTCLIENT) { SetCursor(LoadCursorW(0, g_hot ? IDC_HAND : IDC_ARROW)); return TRUE; } break;
     case WM_TIMER: { static DWORD last; DWORD n = GetTickCount(); float dt = min(50u, (UINT)(n - last)) / 1000.f; last = n; if (!settle(max(dt, .015f))) KillTimer(w, 1); InvalidateRect(w, 0, FALSE); return 0; }
+    case WM_APP: { W *v = (W *)l; g_newer = *v; delete v; refresh(); return 0; }
     case WM_ERASEBKGND: return 1;
     case WM_PAINT: { PAINTSTRUCT p; HDC d = BeginPaint(w, &p); if (!g_back) g_back = new Bitmap(g_w, g_h, PixelFormat32bppPARGB); { Graphics g(g_back); draw(g); } Graphics o(d); o.SetCompositingMode(CompositingModeSourceCopy); o.DrawImage(g_back, 0, 0, g_w, g_h); EndPaint(w, &p); return 0; }
     case WM_DESTROY: PostQuitMessage(0); return 0;
@@ -277,9 +305,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     std::string lang = iniGet("Launcher", "Language", "auto"); HKL kl[32]; int nk = GetKeyboardLayoutList(32, kl); g_ru = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_RUSSIAN || PRIMARYLANGID(GetUserDefaultLangID()) == LANG_RUSSIAN; for (int i = 0; i < nk; i++) if (PRIMARYLANGID(LOWORD((UINT_PTR)kl[i])) == LANG_RUSSIAN) g_ru = true; if (same(lang, "ru")) g_ru = true; else if (same(lang, "en")) g_ru = false;
     g_scrW = GetSystemMetrics(SM_CXSCREEN); g_scrH = GetSystemMetrics(SM_CYSCREEN); RECT wa; SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0); g_s = min((wa.bottom - wa.top) * .8f / 480, (wa.right - wa.left) * .8f / 640); g_s = max(1.f, min(g_s, 4.f)); g_w = (int)lroundf(640 * g_s); g_h = (int)lroundf(480 * g_s); loadRows();
     while (settle(.05f)) {}
-    if (steps) { script(steps); return 0; }
+    if (steps) { if (wantsUpdates() && GetEnvironmentVariableW(L"TAKR_UPDATES", 0, 0)) g_newer = newerVersion(); script(steps); return 0; }
     auto icon = [&](int cx, int cy) { HANDLE h = LoadImageW(0, (g_dir + L"takremaster\\launcher\\launcher.ico").c_str(), IMAGE_ICON, cx, cy, LR_LOADFROMFILE); return (HICON)(h ? h : LoadImageW(inst, L"LAUNCHER", IMAGE_ICON, cx, cy, 0)); };
     WNDCLASSEXW c = { sizeof c, CS_DBLCLKS, proc, 0, 0, inst, icon(GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON)), 0, 0, 0, L"TakRemasterLauncher", icon(GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON)) }; RegisterClassExW(&c);
     g_wnd = CreateWindowExW(WS_EX_APPWINDOW, c.lpszClassName, L"TAK Remaster", WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX, wa.left + (wa.right - wa.left - g_w) / 2, wa.top + (wa.bottom - wa.top - g_h) / 2, g_w, g_h, 0, 0, inst, 0); if (!g_wnd) return 1;
+    if (wantsUpdates()) { HANDLE t = CreateThread(0, 0, lookForUpdate, g_wnd, 0, 0); if (t) CloseHandle(t); }
     ShowWindow(g_wnd, SW_SHOW); SetForegroundWindow(g_wnd); MSG q; while (GetMessageW(&q, 0, 0, 0) > 0) { TranslateMessage(&q); DispatchMessageW(&q); } return 0;
 }
