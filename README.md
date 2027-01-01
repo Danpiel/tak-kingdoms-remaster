@@ -22,7 +22,18 @@ You can check it yourself:
 * **VirusTotal** has about 70 antivirus programs look at every release. Here is what they say:
 
 <!-- virustotal: written by .github/virustotal.py -->
-*The release is still 1.5.1, which was not built by GitHub and has no build record. Version 1.5.2, the first one with it, is held back: 10 of 70 programs object to its `Setup.exe` ([log](https://github.com/Danpiel/tak-kingdoms-remaster/actions/runs/52719404601)), and Microsoft Defender stopped it in the middle of an installation.*
+| File | Antivirus programs that object | |
+| --- | --- | --- |
+| `Setup.exe` | **9** of 68 (APEX, Bkav, CrowdStrike, Cylance, Malwarebytes, Microsoft, Symantec, Trapmine, VBA32) | [report](https://www.virustotal.com/gui/file/4676dd4c8269e6c33fe3eb1a5f021183ed8992b6186ea1cfc6cef1a741ba19dd) |
+| `Setup.exe` → `TAK Remaster.exe` | **1** of 70 (Trapmine) | [report](https://www.virustotal.com/gui/file/0c1b5584a9a8777be20ffc9c92e57f7035aced0bab318da59e98325be5009e06) |
+| `Setup.exe` → `glide3x.dll` | **19** of 70 (ALYac, Antiy-AVL, Arcabit, BitDefender, CTX, Cylance, DeepInstinct, Emsisoft, GData, Google, Lionic, McAfeeD, MicroWorld-eScan, Microsoft, Symantec, TrendMicro-HouseCall, VIPRE, Varist, ViRobot) | [report](https://www.virustotal.com/gui/file/3e2ba2b59ce10d2fca593a26600b7f456c74c777cd507f5a74bc7b6f4ea1d215) |
+| `Setup.exe` → `Uninstall.exe` | **9** of 69 (APEX, Bkav, Elastic, Malwarebytes, McAfeeD, Microsoft, Symantec, Tamiza, Trapmine) | [report](https://www.virustotal.com/gui/file/2c255aca7640b346685932065872035fc29abf363dacf899113b925b68079d58) |
+| `Setup.exe` → `d3d11.dll` | **1** of 70 (VBA32) | [report](https://www.virustotal.com/gui/file/4a0d231282b66d2a2f3aabf0c1080439e7bbafd38f008d855e6342ba16e096df) |
+| `Setup.exe` → `dxgi.dll` | **1** of 70 (VBA32) | [report](https://www.virustotal.com/gui/file/2fa0fd986c7dc7991a1a615d91cbe3136af6a32f238ffcd53bb81aea08f5d8f8) |
+
+*Files of [version 1.5.3](../../releases/tag/v1.5.3), checked on 2027-01-01 ([log](https://github.com/Danpiel/tak-kingdoms-remaster/actions/runs/53120043408)).*
+
+Names with `ml` or `confidence` in the reports are guesses of machine learning. New programs without a signature get them easily.
 <!-- /virustotal -->
 
 ## About the remaster

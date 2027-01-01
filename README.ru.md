@@ -22,7 +22,18 @@ Windows предупреждает о файле? Он не подписан: н
 * **VirusTotal** проверяет каждый релиз примерно 70 антивирусами. Вот что они говорят:
 
 <!-- virustotal: written by .github/virustotal.py -->
-*Сейчас в релизе ещё 1.5.1: её собирал не GitHub, записи о сборке у неё нет. Версия 1.5.2, первая с такой записью, пока придержана: на её `Setup.exe` ругаются 10 из 70 антивирусов ([журнал](https://github.com/Danpiel/tak-kingdoms-remaster/actions/runs/52719404601)), а Microsoft Defender остановил его посреди установки.*
+| Файл | Сколько антивирусов против | |
+| --- | --- | --- |
+| `Setup.exe` | **9** из 68 (APEX, Bkav, CrowdStrike, Cylance, Malwarebytes, Microsoft, Symantec, Trapmine, VBA32) | [отчёт](https://www.virustotal.com/gui/file/4676dd4c8269e6c33fe3eb1a5f021183ed8992b6186ea1cfc6cef1a741ba19dd) |
+| `Setup.exe` → `TAK Remaster.exe` | **1** из 70 (Trapmine) | [отчёт](https://www.virustotal.com/gui/file/0c1b5584a9a8777be20ffc9c92e57f7035aced0bab318da59e98325be5009e06) |
+| `Setup.exe` → `glide3x.dll` | **19** из 70 (ALYac, Antiy-AVL, Arcabit, BitDefender, CTX, Cylance, DeepInstinct, Emsisoft, GData, Google, Lionic, McAfeeD, MicroWorld-eScan, Microsoft, Symantec, TrendMicro-HouseCall, VIPRE, Varist, ViRobot) | [отчёт](https://www.virustotal.com/gui/file/3e2ba2b59ce10d2fca593a26600b7f456c74c777cd507f5a74bc7b6f4ea1d215) |
+| `Setup.exe` → `Uninstall.exe` | **9** из 69 (APEX, Bkav, Elastic, Malwarebytes, McAfeeD, Microsoft, Symantec, Tamiza, Trapmine) | [отчёт](https://www.virustotal.com/gui/file/2c255aca7640b346685932065872035fc29abf363dacf899113b925b68079d58) |
+| `Setup.exe` → `d3d11.dll` | **1** из 70 (VBA32) | [отчёт](https://www.virustotal.com/gui/file/4a0d231282b66d2a2f3aabf0c1080439e7bbafd38f008d855e6342ba16e096df) |
+| `Setup.exe` → `dxgi.dll` | **1** из 70 (VBA32) | [отчёт](https://www.virustotal.com/gui/file/2fa0fd986c7dc7991a1a615d91cbe3136af6a32f238ffcd53bb81aea08f5d8f8) |
+
+*Файлы [версии 1.5.3](../../releases/tag/v1.5.3), проверено 01.01.2027 ([журнал](https://github.com/Danpiel/tak-kingdoms-remaster/actions/runs/53120043408)).*
+
+Названия с `ml` или `confidence` в отчётах — это догадки машинного обучения. Новые программы без подписи легко под них попадают.
 <!-- /virustotal -->
 
 ## О ремастере
