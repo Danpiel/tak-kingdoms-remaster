@@ -86,14 +86,16 @@ jobs:
           path: files
           run-id: ${{ env.RUN }}
           github-token: ${{ github.token }}
-      # The version and the commit come from the build itself
+      # The version and the commit come from the build itself. The tag has to be there already: GitHub does not let a workflow
+      # make one on a commit whose workflows differ from those of main. Switch Build off while setting it, or it starts a new build.
       - name: Check the signed record
         run: |
           commit=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq .head_sha)
           gh attestation verify files/Setup.exe --repo "$GITHUB_REPOSITORY" --source-digest "$commit"
           version=$(gh api "repos/$GITHUB_REPOSITORY/contents/installer/Installer.cs?ref=$commit" -H 'Accept: application/vnd.github.raw' | sed -n 's/.*AssemblyVersion("\([0-9.]*\)\.0").*/\1/p')
           [ -n "$version" ]
-          echo "COMMIT=$commit" >> "$GITHUB_ENV"
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/commits/v$version" --jq .sha)
+          [ "$tag" = "$commit" ] || { echo "::error::The tag v$version has to be on $commit, the commit of the build, and is on ${tag:-nothing}"; exit 1; }
           echo "TAG=v$version" >> "$GITHUB_ENV"
           sha256sum files/Setup.exe
       # Every release carries the textures too, because Setup.exe looks for them in the latest one. New ones have to be in the release before by hand.
@@ -110,7 +112,7 @@ jobs:
           PY
       - name: Publish
         run: |
-          gh release create "$TAG" --target "$COMMIT" --draft --title "TAK Remaster ${TAG#v}" --notes-file .github/release-notes.md files/*
+          gh release create "$TAG" --verify-tag --draft --title "TAK Remaster ${TAG#v}" --notes-file .github/release-notes.md files/*
           gh release edit "$TAG" --draft=false --latest
 
   virustotal:
